@@ -1,0 +1,110 @@
+package profile
+
+import (
+	"bytes"
+	"golang.org/x/crypto/ssh"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// Test only. Production uses DPAPI.
+type testProtector struct{}
+
+func (testProtector) Seal(in []byte) ([]byte, error) {
+	b := bytes.Clone(in)
+	for i := range b {
+		b[i] ^= 0x56
+	}
+	return b, nil
+}
+func (p testProtector) Open(in []byte) ([]byte, error) { return p.Seal(in) }
+
+func lifecycle(t *testing.T, p Protector) {
+	home := t.TempDir()
+	load := func() *Profile {
+		v, err := Load(home, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	v := load()
+	orig := v.Password()
+	fp := ssh.FingerprintSHA256(v.Signer.PublicKey())
+	if v.Fixed || orig != v.Password() || len(orig) != 24 {
+		t.Fatal("temporary default")
+	}
+	s := v.Copy()
+	s.Folders = []Folder{{"abcdefgh", home, true, false}}
+	if err := v.Save(s); err != nil || v.Password() != orig {
+		t.Fatal("edits rotated temporary password", err)
+	}
+	v = load()
+	if v.Password() == orig || len(v.Folders) != 1 || v.Folders[0].Writable {
+		t.Fatal("restart")
+	}
+	second := v.Password()
+	s.Fixed = true
+	if err := v.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	fixed := v.Password()
+	v = load()
+	if !v.Fixed || v.Password() != fixed || second == fixed {
+		t.Fatal("fixed password not stable")
+	}
+	for _, name := range []string{"settings.json", "identity.bin"} {
+		data, err := os.ReadFile(filepath.Join(home, name))
+		if err != nil || bytes.Contains(data, []byte(orig)) || bytes.Contains(data, []byte(second)) || bytes.Contains(data, []byte(fixed)) || bytes.Contains(data, v.vault.Seed) {
+			t.Fatal("cleartext credential", name)
+		}
+	}
+	s.Fixed = false
+	if err := v.Save(s); err != nil || v.Password() == second {
+		t.Fatal("temporary password was reused", err)
+	}
+	s.Fixed = true
+	if err := v.Save(s); err != nil || v.Password() != fixed {
+		t.Fatal("switch lost fixed password", err)
+	}
+	if err := v.Reset(); err != nil {
+		t.Fatal(err)
+	}
+	v = load()
+	if v.Password() == fixed || fp != ssh.FingerprintSHA256(v.Signer.PublicKey()) {
+		t.Fatal("reset changed identity or kept password")
+	}
+	if err := os.Remove(filepath.Join(home, "identity.bin")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(home, p); err == nil {
+		t.Fatal("missing identity must fail closed")
+	}
+}
+func TestLifecycle(t *testing.T) { lifecycle(t, testProtector{}) }
+
+func TestCustomPassword(t *testing.T) {
+	v, err := Load(t.TempDir(), testProtector{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := v.Copy()
+	s.Fixed = true
+	if err = v.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"", "abc", "bad password with whitespace"} {
+		if v.SetFixed(bad) == nil {
+			t.Fatal("invalid custom password accepted")
+		}
+	}
+	value := password() + password()
+	if err = v.SetFixed(value); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := Load(v.home, testProtector{})
+	if err != nil || loaded.Password() != value {
+		t.Fatal("custom password was not saved", err)
+	}
+}

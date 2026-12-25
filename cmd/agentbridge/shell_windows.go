@@ -1,0 +1,261 @@
+package main
+
+import (
+	"errors"
+	"runtime"
+	"time"
+	"unsafe"
+
+	"agentbridge/internal/bridge"
+	"golang.org/x/sys/windows"
+)
+
+var shellNotifyIcon = shell.NewProc("Shell_NotifyIconW")
+
+const (
+	nifMessage           = 0x01
+	nifIcon              = 0x02
+	nifTip               = 0x04
+	nifInfo              = 0x10
+	nifRealtime          = 0x40
+	niifInfo             = 0x01
+	niifNoSound          = 0x10
+	niifRespectQuietTime = 0x80
+)
+
+type notifyData struct {
+	Size                uint32
+	Hwnd                uintptr
+	ID, Flags, Callback uint32
+	Icon                uintptr
+	Tip                 [128]uint16
+	State, Mask         uint32
+	Info                [256]uint16
+	Version             uint32
+	Title               [64]uint16
+	InfoFlags           uint32
+	GUID                windows.GUID
+	BalloonIcon         uintptr
+}
+
+var sendTrayData = func(action uintptr, data *notifyData) bool {
+	data.Size = uint32(unsafe.Sizeof(*data))
+	ok, _, _ := shellNotifyIcon.Call(action, uintptr(unsafe.Pointer(data)))
+	return ok != 0
+}
+
+func (a *app) loadTrayIcons(instance uintptr) {
+	size := ui("GetSystemMetrics", 49) // SM_CXSMICON
+	for i := range a.trayIcons {
+		a.trayIcons[i] = ui("LoadImageW", instance, uintptr(2+i), 1, size, size, 0)
+	}
+}
+
+func (a *app) releaseTrayIcons() {
+	for i, icon := range a.trayIcons {
+		if icon != 0 {
+			ui("DestroyIcon", icon)
+			a.trayIcons[i] = 0
+		}
+	}
+}
+
+func (a *app) tray(action uintptr) {
+	if a.hwnd == 0 {
+		return
+	}
+	tip := "内网服务已停止"
+	if a.server != nil {
+		tip = "内网 · 工作目录模式"
+		if a.full {
+			tip = "内网 · 完全控制已开启"
+		}
+	}
+	icon := a.trayIcons[a.frame]
+	if icon == 0 {
+		icon = a.icon
+	}
+	data := notifyData{Hwnd: a.hwnd, ID: 1, Flags: nifMessage | nifIcon | nifTip, Callback: trayEvent, Icon: icon}
+	text, _ := windows.UTF16FromString(title + " · " + tip)
+	copy(data.Tip[:], text)
+	ok := sendTrayData(action, &data)
+	if action == 0 || action == 2 {
+		a.trayReady = action == 0 && ok
+	}
+}
+
+func (a *app) hiddenInTray() bool {
+	return a.inTray && a.trayReady && ui("IsWindowVisible", a.hwnd) == 0
+}
+
+func (a *app) dismissBalloon() {
+	if a.balloon {
+		a.balloon = false
+		// NIF_INFO with an empty body withdraws our previous notification.
+		data := notifyData{Hwnd: a.hwnd, ID: 1, Flags: nifInfo}
+		sendTrayData(1, &data)
+	}
+}
+
+func (a *app) restoring() {
+	a.inTray = false
+	a.indicator.restored()
+	a.dismissBalloon()
+}
+
+func (a *app) notify(event bridge.Event) {
+	if event == 0 || !a.hiddenInTray() {
+		return
+	}
+	var heading, body string
+	switch event {
+	case bridge.Connected:
+		heading, body = "助手已连接", "当前使用工作目录模式。"
+		if a.full {
+			body = "当前已开启完全控制。"
+		}
+	case bridge.Disconnected:
+		heading, body = "助手已断开", "当前没有远程连接，内网服务仍在运行。"
+		if a.server == nil {
+			body = "内网服务已停止，远程连接已关闭。"
+		}
+	default:
+		return
+	}
+	a.dismissBalloon()
+	data := notifyData{Hwnd: a.hwnd, ID: 1, Flags: nifInfo | nifRealtime,
+		InfoFlags: niifInfo | niifNoSound | niifRespectQuietTime}
+	t, _ := windows.UTF16FromString(heading)
+	b, _ := windows.UTF16FromString(body)
+	copy(data.Title[:], t)
+	copy(data.Info[:], b)
+	a.balloon = sendTrayData(1, &data)
+}
+
+func (a *app) updateIndicator(event bridge.Event) {
+	now, hidden := time.Now(), a.hiddenInTray()
+	var notice bridge.Event
+	if event == 0 {
+		notice = a.indicator.tick(now, hidden)
+	} else {
+		notice = a.indicator.handle(event, now, hidden)
+	}
+	frame, delay := a.indicator.image(now, a.server != nil)
+	if delay > 0 {
+		ms := (delay + time.Millisecond - 1) / time.Millisecond
+		ui("SetTimer", a.hwnd, trayTimer, uintptr(ms), 0)
+	} else {
+		ui("KillTimer", a.hwnd, trayTimer)
+	}
+	if a.frame != frame {
+		a.frame = frame
+		a.tray(1)
+	}
+	a.notify(notice)
+}
+
+func menu(labels ...string) int {
+	var pos point
+	ui("GetCursorPos", uintptr(unsafe.Pointer(&pos)))
+	return menuAt(pos, labels...)
+}
+func menuAt(pos point, labels ...string) int {
+	m := ui("CreatePopupMenu")
+	if m == 0 {
+		return -1
+	}
+	defer ui("DestroyMenu", m)
+	for i, text := range labels {
+		ui("AppendMenuW", m, 0, uintptr(i+1), uintptr(unsafe.Pointer(u(text))))
+	}
+	ui("SetForegroundWindow", a.hwnd)
+	idx := ui("TrackPopupMenu", m, 0x102, uintptr(pos.X), uintptr(pos.Y), 0, a.hwnd, 0)
+	ui("PostMessageW", a.hwnd, 0, 0, 0)
+	return int(idx) - 1
+}
+func (a *app) more() {
+	label := "启动服务"
+	if a.server != nil {
+		label = "停止服务"
+	} else if a.check != nil {
+		label = "取消检查"
+	}
+	items := []string{"打开主窗口", label}
+	if a.server == nil && a.check == nil {
+		items = append(items, "撤销防火墙放行…")
+	}
+	items = append(items, "退出程序并停止服务")
+	switch menu(items...) {
+	case 0:
+		a.show()
+	case 1:
+		a.toggle()
+	case len(items) - 1:
+		ui("DestroyWindow", a.hwnd)
+	case 2:
+		a.removeFirewallRules()
+	}
+}
+func chooseFolder() string {
+	var name [260]uint16
+	b := struct {
+		Owner, Root     uintptr
+		Buffer, Title   *uint16
+		Flags           uint32
+		Callback, Param uintptr
+		Image           int32
+	}{Owner: a.hwnd, Buffer: &name[0], Title: u("选择授权工作目录"), Flags: 0x51}
+	id, _, _ := shell.NewProc("SHBrowseForFolderW").Call(uintptr(unsafe.Pointer(&b)))
+	if id == 0 {
+		return ""
+	}
+	defer windows.NewLazySystemDLL("ole32.dll").NewProc("CoTaskMemFree").Call(id)
+	var path [32768]uint16
+	ok, _, _ := shell.NewProc("SHGetPathFromIDListEx").Call(id, uintptr(unsafe.Pointer(&path[0])), uintptr(len(path)), 0)
+	if ok == 0 {
+		alert("无法解析此本地目录。", 48)
+		return ""
+	}
+	return windows.UTF16ToString(path[:])
+}
+
+func clipboard(text string) error {
+	words, e := windows.UTF16FromString(text)
+	if e != nil {
+		return e
+	}
+	if ui("OpenClipboard", a.hwnd) == 0 {
+		return errors.New("剪贴板正被占用，请稍后重试")
+	}
+	defer ui("CloseClipboard")
+	if ui("EmptyClipboard") == 0 {
+		return errors.New("无法清空剪贴板")
+	}
+	// Ask Windows to exclude sensitive data from history and cloud sync.
+	flag := ui("RegisterClipboardFormatW", uintptr(unsafe.Pointer(u("ExcludeClipboardContentFromMonitorProcessing"))))
+	if flag != 0 {
+		setClip(flag, []uint16{0, 0})
+	}
+	if !setClip(13, words) {
+		return errors.New("复制失败")
+	}
+	return nil
+}
+func setClip(format uintptr, data []uint16) bool {
+	n := uintptr(len(data) * 2)
+	h, _, _ := proc(kernel, "GlobalAlloc").Call(2, n)
+	if h == 0 {
+		return false
+	}
+	p, _, _ := proc(kernel, "GlobalLock").Call(h)
+	if p != 0 {
+		proc(kernel, "RtlMoveMemory").Call(p, uintptr(unsafe.Pointer(&data[0])), n)
+		runtime.KeepAlive(data)
+		proc(kernel, "GlobalUnlock").Call(h)
+		if ui("SetClipboardData", format, h) != 0 {
+			return true
+		}
+	}
+	proc(kernel, "GlobalFree").Call(h)
+	return false
+}

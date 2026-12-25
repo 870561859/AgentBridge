@@ -1,0 +1,4 @@
+interface:
+  display_name: "远程开发助手"
+  short_description: "按 Windows 端的当前授权协助项目开发、系统日志查询与故障排查"
+  default_prompt: "使用 $agentbridge-windows 核对这台 Windows 开发机当前的控制模式和可用目录，仅汇报权限范围。"
