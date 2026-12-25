@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -10,7 +11,10 @@ import tempfile
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.1.0-rc.3"
+VERSION = re.search(
+    r'^\s*Current\s*=\s*"v([0-9.]+(?:-rc\.[0-9]+)?)"',
+    (ROOT / "internal/update/update.go").read_text(encoding="utf-8"), re.MULTILINE,
+).group(1)
 NAME = "AgentBridge-" + VERSION
 ARCH = "windows-amd64"
 SKILL = "agentbridge-windows"
@@ -25,7 +29,9 @@ def go(*args, root=ROOT, target=False):
 
 def archive(folder, output):
     with ZipFile(output, "w") as z:
-        for p in sorted(folder.rglob("*")):
+        # Windows paths sort case-insensitively. Order string components the
+        # same way on both build hosts so identical sources produce one hash.
+        for p in sorted(folder.rglob("*"), key=lambda item: item.relative_to(folder).parts):
             if not p.is_file():
                 continue
             if p.is_symlink() or p.name in ("settings.json", "identity.bin"):
@@ -39,7 +45,12 @@ def archive(folder, output):
             raise ValueError(output)
 
 
-def build(dest):
+def build(dest, sign_update=False):
+    resource = ROOT / "cmd/agentbridge/resources_windows_amd64.syso"
+    if VERSION.encode("utf-16-le") not in resource.read_bytes():
+        raise ValueError("Rebuild Windows version resources with windres first")
+    if (dest / "AgentBridge.exe.sig").exists() and not sign_update:
+        raise ValueError("Choose a separate output directory for an unsigned build")
     dest.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="agentbridge-") as tmp:
         tmp = Path(tmp)
@@ -47,7 +58,7 @@ def build(dest):
         src.mkdir()
         for name in ("assets", "cmd", "internal", "tools", "skills", "docs"):
             shutil.copytree(ROOT / name, src / name, ignore=shutil.ignore_patterns(
-                "*~", ".*", "*.exe", "*.zip", "__pycache__", "*.pyc", "*.log"
+                "*~", ".*", "*.exe", "*.zip", "__pycache__", "*.pyc", "*.log", "*.cred", "*.key", "*.pem"
             ))
         for name in ("go.mod", "go.sum", "README.md", "NOTICE.md", "LICENSE"):
             shutil.copyfile(ROOT / name, src / name)
@@ -96,6 +107,9 @@ def build(dest):
             if z.read(portable.name + "/" + exe.name) != exe.read_bytes():
                 raise ValueError("Portable binary mismatch")
         files = [exe, portable_zip, src_zip, skill_zip, third_party]
+        if sign_update:
+            from sign_update import sign
+            files.append(sign(exe, VERSION))
         for name in ("LICENSE", "NOTICE.md"):
             shutil.copyfile(src / name, dest / name)
             files.append(dest / name)
@@ -112,4 +126,6 @@ def build(dest):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, default=ROOT / "dist" / NAME)
-    build(parser.parse_args().out.resolve())
+    parser.add_argument("--sign-update", action="store_true", help="Sign the update with the publisher account")
+    args = parser.parse_args()
+    build(args.out.resolve(), args.sign_update)

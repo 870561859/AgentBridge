@@ -105,6 +105,22 @@ func TestPanelScaling(t *testing.T) {
 				t.Log(filepath.Base(file.Name()))
 			}
 			save("panel")
+			a.updates.available.Tag = "v1.0.0"
+			c.draw()
+			gd("GdiFlush")
+			matches := 0
+			for _, b := range a.hits {
+				if b.contains(376, 30) {
+					matches++
+				}
+			}
+			if matches != 1 {
+				t.Errorf("update link targets: %d", matches)
+			}
+			if dpi == 120 {
+				save("update")
+			}
+			a.updates = updateState{}
 			for _, test := range []struct {
 				mode        copyMode
 				name        string

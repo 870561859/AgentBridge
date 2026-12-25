@@ -31,6 +31,8 @@ const (
 	trayEvent     = 0x8002
 	bridgeEvent   = 0x8003
 	firewallReady = 0x8004
+	updateReady   = 0x8005
+	installReady  = 0x8006
 	noticeTimer   = 1
 	trayTimer     = 2
 )
@@ -98,6 +100,9 @@ type app struct {
 	notice                            string
 	copied                            copyMode
 	hotkeys                           hotkeyState
+	instance                          windows.Handle
+	updates                           updateState
+	installed                         chan installResult
 }
 
 var a app
@@ -558,6 +563,7 @@ func wnd(h, msg, w, l uintptr) uintptr {
 			return 0
 		}
 	case 0x0002:
+		a.updates.cancel()
 		a.releaseHotkeys()
 		a.restoring()
 		a.stop()
@@ -581,6 +587,12 @@ func wnd(h, msg, w, l uintptr) uintptr {
 		}
 	case refresh:
 		invalidate()
+		return 0
+	case updateReady:
+		a.finishUpdate()
+		return 0
+	case installReady:
+		a.finishInstall()
 		return 0
 	case firewallReady:
 		a.finishCheck()
@@ -664,6 +676,9 @@ func wnd(h, msg, w, l uintptr) uintptr {
 		}
 		return 0
 	case trayEvent:
+		if a.updates.installing {
+			return 0
+		}
 		switch l {
 		case 0x202, 0x203, 0x405: // click, double-click or NIN_BALLOONUSERCLICK
 			a.show()
@@ -723,7 +738,8 @@ func initApp() error {
 }
 func main() {
 	runtime.LockOSThread()
-	h, err := windows.CreateMutex(nil, false, u(`Local\AgentBridge-v1`))
+	updating := len(os.Args) == 3 && os.Args[1] == "--update-ready"
+	h, err := windows.CreateMutex(nil, false, u(instanceName))
 	if errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
 		existing := ui("FindWindowW", uintptr(unsafe.Pointer(u(className))), 0)
 		if existing != 0 {
@@ -736,12 +752,27 @@ func main() {
 		report(err)
 		return
 	}
-	defer windows.CloseHandle(h)
+	a.instance = h
+	defer func() {
+		if a.instance != 0 {
+			windows.CloseHandle(a.instance)
+		}
+	}()
 	defer startSmoothing()()
 	if err = initApp(); err != nil {
-		report(err)
+		if !updating {
+			report(err)
+		}
 		return
 	}
+	if updating {
+		if !signalUpdated(a.exe, os.Args[2]) {
+			ui("DestroyWindow", a.hwnd)
+			return
+		}
+		a.info("已成功更新并重新启动。")
+	}
+	a.checkUpdates(false)
 	var msg message
 	for int32(ui("GetMessageW", uintptr(unsafe.Pointer(&msg)), 0, 0, 0)) > 0 {
 		ui("TranslateMessage", uintptr(unsafe.Pointer(&msg)))

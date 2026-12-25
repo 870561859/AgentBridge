@@ -138,6 +138,11 @@ func (c canvas) header() {
 	c.t(64, 10, 148, 40, -19, ink, title)
 	c.round(210, 18, 78, 24, 5, tint, tint)
 	c.mid(210, 18, 78, 24, 13, blue, "内网模式")
+	if label := a.updates.label(); label != "" {
+		c.round(301, 16, 157, 28, 6, tint, tint)
+		c.mid(301, 16, 157, 28, 13, blue, label)
+		button(301, 12, 157, 36, a.updateAction)
+	}
 	label, status, dot := "启动服务", "服务未启动", gray
 	fill, fg := blue, white
 	if a.check != nil {

@@ -209,24 +209,23 @@ func (a *app) more() {
 		notificationLabel = "关闭托盘通知"
 	}
 	items := []string{"打开主窗口", label, "服务快捷键…", notificationLabel}
-	if a.server == nil && a.check == nil {
-		items = append(items, "撤销防火墙放行…")
+	actions := []func(){func() { a.closeHotkeySettings(); a.show() }, a.toggle, a.openHotkeySettings, a.toggleTrayNotifications}
+	add := func(text string, fn func()) {
+		items = append(items, text)
+		actions = append(actions, fn)
 	}
-	items = append(items, "退出程序并停止服务")
-	switch menu(items...) {
-	case 0:
-		a.closeHotkeySettings()
-		a.show()
-	case 1:
-		a.toggle()
-	case 2:
-		a.openHotkeySettings()
-	case 3:
-		a.toggleTrayNotifications()
-	case len(items) - 1:
-		ui("DestroyWindow", a.hwnd)
-	case 4:
-		a.removeFirewallRules()
+	if text := a.updates.label(); text != "" {
+		add(text, a.updateAction)
+	}
+	if a.updates.label() == "" || a.updates.job == nil && len(a.updates.image) == 0 {
+		add("检查更新…", func() { a.checkUpdates(true) })
+	}
+	if a.server == nil && a.check == nil {
+		add("撤销防火墙放行…", a.removeFirewallRules)
+	}
+	add("退出程序并停止服务", func() { ui("DestroyWindow", a.hwnd) })
+	if i := menu(items...); i >= 0 && i < len(actions) && !a.updates.installing {
+		actions[i]()
 	}
 }
 func chooseFolder() string {
