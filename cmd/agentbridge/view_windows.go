@@ -21,12 +21,12 @@ const (
 	bg    = 0xf3f6fb
 	white = 0xffffff
 	ink   = 0x142846
-	sub   = 0x536887
+	sub   = 0x405572
 	line  = 0xd8e2f1
 	blue  = 0x2159d5
 	tint  = 0xeaf1ff
 	green = 0x008568
-	gray  = 0x75859e
+	gray  = 0x63748e
 	warm  = 0xac4308
 )
 
@@ -47,6 +47,9 @@ func (c canvas) fill(x, y, w, h, col int) {
 	gd("DeleteObject", brush)
 }
 func (c canvas) round(x, y, w, h, r, col, edge int) {
+	if c.smoothRound(box(x, y, w, h), px(r), col, edge) {
+		return
+	}
 	brush := gd("CreateSolidBrush", color(col))
 	pen := gd("CreatePen", 0, 1, color(edge))
 	ob := gd("SelectObject", c.dc, brush)
@@ -58,6 +61,9 @@ func (c canvas) round(x, y, w, h, r, col, edge int) {
 	gd("DeleteObject", pen)
 }
 func (c canvas) stroke(x, y, x2, y2, w, col int) {
+	if c.smoothLine(px(x), px(y), px(x2), px(y2), px(w), col) {
+		return
+	}
 	p := gd("CreatePen", 0, dim(w), color(col))
 	old := gd("SelectObject", c.dc, p)
 	gd("MoveToEx", c.dc, dim(x), dim(y), 0)
@@ -74,18 +80,21 @@ func (c canvas) text(x, y, w, h, size, col int, s string, center bool) {
 			weight = 700
 			n = -size
 		}
-		font = gd("CreateFontW", uintptr(-px(n)), 0, 0, 0, uintptr(weight), 0, 0, 0, 134, 0, 0, 5, 0, uintptr(unsafe.Pointer(u("Microsoft YaHei UI"))))
+		font = gd("CreateFontW", uintptr(-px(n)), 0, 0, 0, uintptr(weight), 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(u("Microsoft YaHei UI"))))
 		c.fonts[size] = font
 	}
 	old := gd("SelectObject", c.dc, font)
-	gd("SetTextColor", c.dc, color(col))
+	defer gd("SelectObject", c.dc, old)
 	r := box(x, y, w, h)
+	if c.smoothText(r, col, s, center) {
+		return
+	}
+	gd("SetTextColor", c.dc, color(col))
 	flags := uintptr(0x8824)
 	if center {
 		flags |= 1
 	}
 	ui("DrawTextW", c.dc, uintptr(unsafe.Pointer(u(s))), ^uintptr(0), uintptr(unsafe.Pointer(&r)), flags)
-	gd("SelectObject", c.dc, old)
 }
 func (c canvas) t(x, y, w, h, size, col int, s string)   { c.text(x, y, w, h, size, col, s, false) }
 func (c canvas) mid(x, y, w, h, size, col int, s string) { c.text(x, y, w, h, size, col, s, true) }
@@ -128,7 +137,7 @@ func (c canvas) header() {
 	c.terminal(20, 13)
 	c.t(64, 10, 148, 40, -19, ink, title)
 	c.round(210, 18, 78, 24, 5, tint, tint)
-	c.mid(210, 18, 78, 24, 12, blue, "内网模式")
+	c.mid(210, 18, 78, 24, 13, blue, "内网模式")
 	label, status, dot := "启动服务", "服务未启动", gray
 	fill, fg := blue, white
 	if a.check != nil {
@@ -161,18 +170,18 @@ func (c canvas) connect() {
 	c.stroke(61, 123, 67, 123, 2, blue)
 	c.fill(59, 128, 2, 4, blue)
 	c.fill(54, 132, 12, 2, blue)
-	c.t(102, 94, 140, 23, 13, sub, "本机地址")
-	c.arrow(164, 103)
+	c.t(102, 94, 140, 23, 14, sub, "本机地址")
+	c.arrow(166, 103)
 	c.t(102, 117, 159, 29, -15, ink, a.ip.String())
 	button(96, 90, 163, 60, a.address)
-	c.t(270, 94, 90, 23, 13, sub, "连接端口")
-	c.arrow(332, 103)
+	c.t(270, 94, 90, 23, 14, sub, "连接端口")
+	c.arrow(334, 103)
 	c.t(270, 117, 94, 29, -15, ink, fmt.Sprint(a.profile.Port))
 	button(265, 90, 98, 60, a.port)
-	c.t(372, 94, 75, 23, 13, sub, "用户名")
+	c.t(372, 94, 75, 23, 14, sub, "用户名")
 	c.t(372, 117, 75, 29, -15, ink, "agent")
-	c.t(466, 94, 90, 23, 13, sub, a.passwordLabel())
-	c.arrow(528, 103)
+	c.t(466, 94, 90, 23, 14, sub, a.passwordLabel())
+	c.arrow(530, 103)
 	button(456, 89, 112, 28, a.selectPassword)
 	password := "••••••••"
 	eye := "显示"
@@ -181,7 +190,7 @@ func (c canvas) connect() {
 		eye = "隐藏"
 	}
 	c.t(466, 117, 207, 29, 13, ink, password)
-	c.t(575, 94, 52, 23, 12, blue, eye)
+	c.t(575, 94, 52, 23, 13, blue, eye)
 	button(567, 90, 64, 27, func() { a.visible = !a.visible })
 	button(455, 118, 210, 30, a.selectPassword)
 	c.mid(671, 99, 54, 46, 14, blue, "预览")
@@ -202,9 +211,9 @@ func (c canvas) folders() {
 	}
 	c.round(16, 182, 534, 344, 12, white, line)
 	c.t(35, 195, 94, 34, -16, ink, "授权目录")
-	c.t(129, 195, 158, 34, 13, sub, fmt.Sprintf("已开启 %d / %d", len(enabled), len(folders)))
+	c.t(129, 195, 158, 34, 14, sub, fmt.Sprintf("已开启 %d / %d", len(enabled), len(folders)))
 	if len(folders) > 3 {
-		c.mid(292, 196, 136, 32, 13, blue, fmt.Sprintf("‹   %d – %d / %d   ›", a.first+1, a.first+3, len(folders)))
+		c.mid(292, 196, 136, 32, 14, blue, fmt.Sprintf("‹   %d – %d / %d   ›", a.first+1, a.first+3, len(folders)))
 		button(291, 196, 68, 32, func() { a.scroll(false, -3) })
 		button(360, 196, 68, 32, func() { a.scroll(false, 3) })
 	}
@@ -237,13 +246,13 @@ func (c canvas) folders() {
 		}
 		c.folder(35, y+26, !f.Enabled || a.full)
 		c.t(79, y+11, 276, 25, -15, color, filepath.Base(f.Path))
-		c.t(79, y+36, 282, 26, 13, sub, f.Path)
+		c.t(79, y+36, 282, 26, 14, sub, f.Path)
 		permission := "只读"
 		if f.Writable {
 			permission = "读写"
 		}
 		c.round(370, y+22, 63, 32, 6, white, line)
-		c.t(380, y+22, 36, 32, 13, color, permission)
+		c.t(380, y+22, 36, 32, 14, color, permission)
 		c.arrow(416, y+36)
 		state := "已关闭"
 		if f.Enabled {
@@ -252,7 +261,7 @@ func (c canvas) folders() {
 		if a.full {
 			state = "已暂停"
 		}
-		c.mid(438, y+22, 51, 32, 12, sub, state)
+		c.mid(438, y+22, 51, 32, 13, sub, state)
 		c.toggle(493, y+27, f.Enabled, a.full)
 		if !a.full {
 			button(76, y+7, 282, 61, func() { alert(f.Path, 64) })
@@ -265,14 +274,14 @@ func (c canvas) folders() {
 	}
 	c.fill(17, 472, 532, 1, line)
 	if a.full {
-		c.t(34, 478, 496, 42, 13, warm, "完全控制期间目录限制暂停，切回后恢复原有配置。")
+		c.t(34, 478, 496, 42, 14, warm, "完全控制期间目录限制暂停，切回后恢复原有配置。")
 	} else {
-		c.t(34, 478, 74, 42, 13, sub, "助手可访问")
+		c.t(34, 478, 74, 42, 14, sub, "助手可访问")
 		label := strings.Join(enabled, "  ·  ")
 		if label == "" {
 			label = "暂无目录"
 		}
-		c.t(114, 478, 410, 42, 13, blue, label)
+		c.t(114, 478, 410, 42, 14, blue, label)
 	}
 }
 func (c canvas) modes() {
@@ -299,8 +308,8 @@ func (c canvas) modes() {
 			c.round(604, y+19, 8, 8, 4, fg, fg)
 		}
 		c.t(626, y+7, 247, 30, -15, fg, name)
-		c.t(626, y+37, 257, 23, 13, sub, first)
-		c.t(626, y+59, 257, 23, 13, sub, second)
+		c.t(626, y+37, 257, 23, 14, sub, first)
+		c.t(626, y+59, 257, 23, 14, sub, second)
 		button(584, y, 310, 94, func() { a.control(full) })
 	}
 }
@@ -325,16 +334,22 @@ func displayCommands(commands string) string {
 	return strings.Join(lines, "\n")
 }
 
-func (c canvas) logs() {
+func (c canvas) preference(x int, name, active string, on bool, toggle func()) {
 	label := "已关闭"
-	if a.logging {
-		label = "记录中"
+	if on {
+		label = active
 	}
+	c.t(x+18, 474, 86, 23, -15, ink, name)
+	c.t(x+18, 497, 86, 20, 13, sub, label)
+	c.toggle(x+113, 485, on, false)
+	button(x, 466, 173, 60, toggle)
+}
+
+func (c canvas) logs() {
 	c.round(566, 466, 346, 60, 12, white, line)
-	c.t(585, 477, 154, 38, -15, ink, "操作日志")
-	c.t(788, 477, 58, 38, 13, sub, label)
-	c.toggle(852, 485, a.logging, false)
-	button(566, 466, 346, 60, a.logs)
+	c.preference(566, "托盘通知", "已开启", a.profile.TrayNotifications, a.toggleTrayNotifications)
+	c.fill(739, 479, 1, 34, line)
+	c.preference(739, "操作日志", "记录中", a.logging, a.logs)
 	if !a.logging {
 		return
 	}
@@ -357,19 +372,19 @@ func (c canvas) logs() {
 		case "执行中":
 			stateColor = blue
 		}
-		c.t(34, y, 78, 25, 13, sub, row.Time)
+		c.t(34, y, 78, 25, 14, sub, row.Time)
 		c.t(122, y, 96, 25, -13, ink, row.Action)
-		c.t(688, y, 63, 25, 13, stateColor, row.Result)
-		c.t(759, y, 74, 25, 13, sub, row.Elapsed)
+		c.t(688, y, 63, 25, 14, stateColor, row.Result)
+		c.t(759, y, 74, 25, 14, sub, row.Elapsed)
 		if row.Action != "PowerShell" || row.Commands == "powershell" {
-			c.t(228, y, 445, 25, 13, ink, row.Commands)
+			c.t(228, y, 445, 25, 14, ink, row.Commands)
 		} else {
 			summary := displayCommands(row.Commands)
 			if row.Result == "执行中" && row.Commands == "" {
 				summary = "正在启动…"
 			}
-			c.t(228, y, 445, 25, 13, ink, strings.ReplaceAll(summary, "\n", "  →  "))
-			c.mid(839, y, 56, 25, 13, blue, "详情")
+			c.t(228, y, 445, 25, 14, ink, strings.ReplaceAll(summary, "\n", "  →  "))
+			c.mid(839, y, 56, 25, 14, blue, "详情")
 			button(28, y, 865, 25, func() {
 				body := row.Time + "    PowerShell    " + row.Result + "    " + row.Elapsed +
 					"\n\n脚本中的命令（按书写顺序，省略参数值）\n\n" +
@@ -384,8 +399,8 @@ func (c canvas) logs() {
 	if a.notice != "" {
 		tip = a.notice
 	}
-	c.t(34, 674, 735, 28, 12, sub, tip)
-	c.t(796, 674, 104, 28, 12, sub, fmt.Sprintf("共 %d 条", len(entries)))
+	c.t(34, 674, 735, 28, 13, sub, tip)
+	c.t(796, 674, 104, 28, 13, sub, fmt.Sprintf("共 %d 条", len(entries)))
 }
 func (c canvas) draw() {
 	a.hits = a.hits[:0]
@@ -409,8 +424,8 @@ func (c canvas) draw() {
 		c.round(20, 544, 12, 12, 6, bg, green)
 		c.stroke(23, 550, 25, 552, 1, green)
 		c.stroke(25, 552, 29, 547, 1, green)
-		c.t(40, 532, 506, 36, 13, sub, hint)
-		c.t(673, 532, 236, 36, 12, sub, "仅限受信内网，复制内容包含密码。")
+		c.t(40, 532, 506, 36, 14, sub, hint)
+		c.t(658, 532, 251, 36, 13, sub, "仅限受信内网，复制内容包含密码。")
 	}
 	if a.focus >= 0 && a.focus < len(a.hits) {
 		b := a.hits[a.focus]

@@ -10,7 +10,7 @@ import tempfile
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.1.0-rc.2"
+VERSION = "0.1.0-rc.3"
 NAME = "AgentBridge-" + VERSION
 ARCH = "windows-amd64"
 SKILL = "agentbridge-windows"

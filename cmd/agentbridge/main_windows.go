@@ -185,7 +185,7 @@ func (a *app) stop() {
 		srv.Close()
 	}
 	ui("KillTimer", a.hwnd, trayTimer)
-	event := a.indicator.stop(a.hiddenInTray())
+	event := a.indicator.stop(a.canNotify())
 	a.frame = trayStopped
 	a.visible = false
 	a.full = false
@@ -387,27 +387,64 @@ func (a *app) scroll(logPane bool, dir int) {
 
 const style = 0x00CA0000
 
-func bounds() rect {
+func bounds(dpi int) rect {
 	r := rect{0, 0, int32(px(width)), int32(px(heightNow()))}
-	ui("AdjustWindowRect", uintptr(unsafe.Pointer(&r)), style, 0)
+	if proc(user, "AdjustWindowRectExForDpi").Find() != nil ||
+		ui("AdjustWindowRectExForDpi", uintptr(unsafe.Pointer(&r)), style, 0, 0, uintptr(dpi)) == 0 {
+		ui("AdjustWindowRect", uintptr(unsafe.Pointer(&r)), style, 0)
+	}
 	return r
 }
+
 func resize(center bool) {
-	var r, work rect
-	ui("SystemParametersInfoW", 0x30, 0, uintptr(unsafe.Pointer(&work)), 0)
-	ui("GetWindowRect", a.hwnd, uintptr(unsafe.Pointer(&r)))
-	b := bounds()
-	w, h := b.Right-b.Left, b.Bottom-b.Top
-	x, y := r.Left, r.Top
-	if center {
-		x = (work.Right - w) / 2
-		y = (work.Bottom - h) / 2
+	var current rect
+	ui("GetWindowRect", a.hwnd, uintptr(unsafe.Pointer(&current)))
+	dpi := 0
+	if proc(user, "GetDpiForWindow").Find() == nil {
+		dpi = int(ui("GetDpiForWindow", a.hwnd))
 	}
-	if x >= work.Left && x < work.Right && y >= work.Top && y < work.Bottom {
-		y = max(work.Top, min(y, work.Bottom-h))
+	if dpi == 0 {
+		dc := ui("GetDC", a.hwnd)
+		dpi = int(gd("GetDeviceCaps", dc, 88))
+		ui("ReleaseDC", a.hwnd, dc)
 	}
-	ui("SetWindowPos", a.hwnd, 0, uintptr(x), uintptr(y), uintptr(w), uintptr(h), 0x14)
+	layoutWindow(dpi, current, center)
 }
+
+func layoutWindow(dpi int, target rect, center bool) {
+	var monitor struct {
+		Size         uint32
+		Screen, Work rect
+		Flags        uint32
+	}
+	monitor.Size = uint32(unsafe.Sizeof(monitor))
+	m := ui("MonitorFromRect", uintptr(unsafe.Pointer(&target)), 2)
+	if ui("GetMonitorInfoW", m, uintptr(unsafe.Pointer(&monitor))) == 0 {
+		ui("SystemParametersInfoW", 0x30, 0, uintptr(unsafe.Pointer(&monitor.Work)), 0)
+	}
+	work := monitor.Work
+	if dpi < 72 {
+		dpi = 96
+	}
+	// Fit only the visible view. Do not shrink text to reserve a closed log pane.
+	a.scale = dpi
+	b := bounds(dpi)
+	for a.scale > 72 && (b.Right-b.Left > work.Right-work.Left || b.Bottom-b.Top > work.Bottom-work.Top) {
+		a.scale = max(72, a.scale-4)
+		b = bounds(dpi)
+	}
+	w, h := b.Right-b.Left, b.Bottom-b.Top
+	x, y := target.Left, target.Top
+	if center {
+		x = work.Left + (work.Right-work.Left-w)/2
+		y = work.Top + (work.Bottom-work.Top-h)/2
+	}
+	x = max(work.Left, min(x, work.Right-w))
+	y = max(work.Top, min(y, work.Bottom-h))
+	ui("SetWindowPos", a.hwnd, 0, uintptr(x), uintptr(y), uintptr(w), uintptr(h), 0x14)
+	invalidate()
+}
+
 func wnd(h, msg, w, l uintptr) uintptr {
 	if msg == a.taskbar && msg != 0 {
 		a.tray(0)
@@ -417,6 +454,13 @@ func wnd(h, msg, w, l uintptr) uintptr {
 		return 0
 	}
 	switch msg {
+	case 0x02e0: // WM_DPICHANGED: draw at the new monitor's native resolution.
+		if a.hwnd != 0 && l != 0 {
+			var suggested rect
+			proc(kernel, "RtlMoveMemory").Call(uintptr(unsafe.Pointer(&suggested)), l, unsafe.Sizeof(suggested))
+			layoutWindow(int(w&0xffff), suggested, false)
+			return 0
+		}
 	case 0x0018: // WM_SHOWWINDOW, including a second launch restoring the first
 		if w != 0 && a.inTray {
 			a.restoring()
@@ -549,16 +593,6 @@ func initApp() error {
 	}
 	a.focus = -1
 	a.scale = 96
-	ui("SetProcessDPIAware")
-	dc := ui("GetDC", 0)
-	a.scale = int(gd("GetDeviceCaps", dc, 88))
-	ui("ReleaseDC", 0, dc)
-	if a.scale < 72 {
-		a.scale = 96
-	}
-	for a.scale > 72 && (px(width)+20 > int(ui("GetSystemMetrics", 0)) || px(height+extra)+80 > int(ui("GetSystemMetrics", 1))) {
-		a.scale -= 4
-	}
 	var instance windows.Handle
 	if err = windows.GetModuleHandleEx(2, nil, &instance); err != nil {
 		return err
@@ -599,6 +633,7 @@ func main() {
 		return
 	}
 	defer windows.CloseHandle(h)
+	defer startSmoothing()()
 	if err = initApp(); err != nil {
 		report(err)
 		return

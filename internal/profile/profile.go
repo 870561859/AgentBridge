@@ -24,10 +24,11 @@ type Folder struct {
 }
 
 type Settings struct {
-	Address string
-	Port    int
-	Fixed   bool
-	Folders []Folder
+	Address           string
+	Port              int
+	Fixed             bool
+	Folders           []Folder
+	TrayNotifications bool
 }
 
 type vault struct {
@@ -58,7 +59,9 @@ func Load(home string, p Protector) (*Profile, error) {
 	if err := os.MkdirAll(home, 0700); err != nil {
 		return nil, err
 	}
-	v := &Profile{home: home, protector: p, temporary: password(), Settings: Settings{Port: 2222}}
+	// Unmarshal into defaults so older settings keep the original tray behavior.
+	defaults := Settings{Port: 2222, TrayNotifications: true}
+	v := &Profile{home: home, protector: p, temporary: password(), Settings: defaults}
 	data, err := os.ReadFile(filepath.Join(home, "settings.json"))
 	fresh := errors.Is(err, os.ErrNotExist)
 	if !fresh {

@@ -7,6 +7,7 @@ import (
 	"unsafe"
 
 	"agentbridge/internal/bridge"
+	"agentbridge/internal/profile"
 	"golang.org/x/sys/windows"
 )
 
@@ -19,7 +20,11 @@ func TestWindowsTray(t *testing.T) {
 	if err := windows.GetModuleHandleEx(2, nil, &instance); err != nil {
 		t.Fatal(err)
 	}
-	var testApp app
+	p, err := profile.Load(t.TempDir(), profile.DPAPI{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	testApp := app{profile: p}
 	testApp.loadTrayIcons(uintptr(instance))
 	defer testApp.releaseTrayIcons()
 	handles := make(map[uintptr]bool)
@@ -90,5 +95,56 @@ func TestWindowsTray(t *testing.T) {
 	last := sent[len(sent)-1]
 	if testApp.inTray || testApp.balloon || last.Flags != nifInfo || last.Info[0] != 0 {
 		t.Fatal("restore didn't cancel balloon")
+	}
+
+	testApp.inTray = true
+	testApp.logging = true
+	srv, password := testApp.server, testApp.profile.Password()
+	changeNotifications := func(enabled bool) {
+		t.Helper()
+		if err := testApp.setTrayNotifications(enabled); err != nil {
+			t.Fatal(err)
+		}
+		if testApp.canNotify() != enabled || testApp.server != srv || !testApp.full || !testApp.logging || testApp.profile.Password() != password {
+			t.Fatal("notification preference affected unrelated state")
+		}
+	}
+	testApp.updateIndicator(bridge.Connected)
+	testApp.updateIndicator(bridge.Disconnected)
+	if !testApp.balloon || !testApp.indicator.notifyOnDisconnect {
+		t.Fatal("expected a balloon and a pending disconnect")
+	}
+	changeNotifications(false)
+	last = sent[len(sent)-1]
+	if testApp.balloon || last.Flags != nifInfo || last.Info[0] != 0 {
+		t.Fatal("disabling notifications did not withdraw the balloon")
+	}
+	sent = nil
+	changeNotifications(true)
+	testApp.indicator.disconnectAt = time.Now().Add(-time.Second)
+	testApp.updateIndicator(0)
+	if len(sent) != 0 {
+		t.Fatal("replayed a disconnect after toggling notifications")
+	}
+	changeNotifications(false)
+	testApp.updateIndicator(bridge.Connected)
+	testApp.updateIndicator(bridge.Activity)
+	if testApp.frame != trayLeft || testApp.indicator.sessions != 1 {
+		t.Fatal("muting notifications must preserve activity")
+	}
+	testApp.updateIndicator(bridge.Disconnected)
+	testApp.indicator.pulseEnd = time.Time{}
+	testApp.indicator.disconnectAt = time.Now().Add(-time.Second)
+	testApp.updateIndicator(0)
+	testApp.notify(bridge.Disconnected)
+	for _, event := range sent {
+		if event.Flags&nifInfo != 0 {
+			t.Fatal("muted notifications reached Windows")
+		}
+	}
+	changeNotifications(true)
+	testApp.updateIndicator(bridge.Connected)
+	if !testApp.balloon || windows.UTF16ToString(sent[len(sent)-1].Title[:]) != "助手已连接" {
+		t.Fatal("notifications were not restored")
 	}
 }

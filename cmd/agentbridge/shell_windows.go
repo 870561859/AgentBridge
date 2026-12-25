@@ -84,8 +84,32 @@ func (a *app) tray(action uintptr) {
 	}
 }
 
-func (a *app) hiddenInTray() bool {
-	return a.inTray && a.trayReady && ui("IsWindowVisible", a.hwnd) == 0
+func (a *app) canNotify() bool {
+	return a.profile.TrayNotifications && a.inTray && a.trayReady && ui("IsWindowVisible", a.hwnd) == 0
+}
+
+func (a *app) setTrayNotifications(enabled bool) error {
+	// This is a UI preference. Using edit would stop the running SSH server.
+	s := a.profile.Copy()
+	s.TrayNotifications = enabled
+	if err := a.profile.Save(s); err != nil {
+		return err
+	}
+	// Never replay an old disconnect or merge a new login into a muted burst.
+	a.indicator.disconnectAt = time.Time{}
+	a.indicator.notifyOnDisconnect = false
+	if !enabled {
+		a.dismissBalloon()
+	}
+	return nil
+}
+
+func (a *app) toggleTrayNotifications() {
+	if err := a.setTrayNotifications(!a.profile.TrayNotifications); err != nil {
+		report(err)
+		return
+	}
+	invalidate()
 }
 
 func (a *app) dismissBalloon() {
@@ -104,7 +128,7 @@ func (a *app) restoring() {
 }
 
 func (a *app) notify(event bridge.Event) {
-	if event == 0 || !a.hiddenInTray() {
+	if event == 0 || !a.canNotify() {
 		return
 	}
 	var heading, body string
@@ -133,12 +157,12 @@ func (a *app) notify(event bridge.Event) {
 }
 
 func (a *app) updateIndicator(event bridge.Event) {
-	now, hidden := time.Now(), a.hiddenInTray()
+	now, canNotify := time.Now(), a.canNotify()
 	var notice bridge.Event
 	if event == 0 {
-		notice = a.indicator.tick(now, hidden)
+		notice = a.indicator.tick(now, canNotify)
 	} else {
-		notice = a.indicator.handle(event, now, hidden)
+		notice = a.indicator.handle(event, now, canNotify)
 	}
 	frame, delay := a.indicator.image(now, a.server != nil)
 	if delay > 0 {
@@ -180,7 +204,11 @@ func (a *app) more() {
 	} else if a.check != nil {
 		label = "取消检查"
 	}
-	items := []string{"打开主窗口", label}
+	notificationLabel := "开启托盘通知"
+	if a.profile.TrayNotifications {
+		notificationLabel = "关闭托盘通知"
+	}
+	items := []string{"打开主窗口", label, notificationLabel}
 	if a.server == nil && a.check == nil {
 		items = append(items, "撤销防火墙放行…")
 	}
@@ -190,9 +218,11 @@ func (a *app) more() {
 		a.show()
 	case 1:
 		a.toggle()
+	case 2:
+		a.toggleTrayNotifications()
 	case len(items) - 1:
 		ui("DestroyWindow", a.hwnd)
-	case 2:
+	case 3:
 		a.removeFirewallRules()
 	}
 }

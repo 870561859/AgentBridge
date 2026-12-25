@@ -84,6 +84,43 @@ func lifecycle(t *testing.T, p Protector) {
 }
 func TestLifecycle(t *testing.T) { lifecycle(t, testProtector{}) }
 
+func TestTrayNotificationsPersist(t *testing.T) {
+	home := t.TempDir()
+	load := func() *Profile {
+		t.Helper()
+		v, err := Load(home, testProtector{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	v := load()
+	if !v.TrayNotifications || !load().TrayNotifications {
+		t.Fatal("new profiles must enable tray notifications")
+	}
+	// Existing installations have no TrayNotifications field.
+	legacy := []byte(`{"Port":22222,"Fixed":true,"Address":"127.0.0.1","Folders":[]}`)
+	if err := os.WriteFile(filepath.Join(home, "settings.json"), legacy, 0600); err != nil {
+		t.Fatal(err)
+	}
+	v = load()
+	if !v.TrayNotifications {
+		t.Fatal("upgrading should preserve enabled notifications")
+	}
+	password := v.Password()
+	for _, enabled := range []bool{false, true} {
+		s := v.Copy()
+		s.TrayNotifications = enabled
+		if err := v.Save(s); err != nil {
+			t.Fatal(err)
+		}
+		v = load()
+		if v.TrayNotifications != enabled || v.Port != 22222 || !v.Fixed || v.Address != "127.0.0.1" || v.Password() != password {
+			t.Fatalf("incorrect settings after restart with notifications=%v", enabled)
+		}
+	}
+}
+
 func TestCustomPassword(t *testing.T) {
 	v, err := Load(t.TempDir(), testProtector{})
 	if err != nil {
