@@ -111,7 +111,13 @@ func TestDownloadIntegrity(t *testing.T) {
 		}
 		return nil, nil
 	})
-	if got, err := r.Download(t.Context()); err != nil || !bytes.Equal(got, image) {
+	var progress int64
+	if got, err := r.DownloadProgress(t.Context(), func(n int64) {
+		if n <= progress || n > r.Size {
+			t.Fatal("unexpected progress", n)
+		}
+		progress = n
+	}); err != nil || !bytes.Equal(got, image) || progress != r.Size {
 		t.Fatal(err)
 	}
 	for _, v := range [][]byte{[]byte("fake image"), append(image, 1), image[:3]} {

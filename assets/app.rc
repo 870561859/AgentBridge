@@ -6,8 +6,8 @@
 6 ICON "assets/tray-right.ico"
 1 24 "assets/app.manifest"
 1 VERSIONINFO
-FILEVERSION 1,1,2,0
-PRODUCTVERSION 1,1,2,0
+FILEVERSION 1,1,3,0
+PRODUCTVERSION 1,1,3,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS 0x40004L
@@ -18,9 +18,9 @@ BEGIN
   BLOCK "040904B0"
   BEGIN
    VALUE "FileDescription", "AgentBridge LAN Desktop\0"
-   VALUE "FileVersion", "1.1.2\0"
+   VALUE "FileVersion", "1.1.3\0"
    VALUE "ProductName", "AgentBridge\0"
-   VALUE "ProductVersion", "1.1.2\0"
+   VALUE "ProductVersion", "1.1.3\0"
    VALUE "OriginalFilename", "AgentBridge.exe\0"
   END
  END

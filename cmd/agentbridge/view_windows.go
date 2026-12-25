@@ -7,6 +7,7 @@ import (
 	"unsafe"
 
 	"agentbridge/internal/profile"
+	"agentbridge/internal/update"
 )
 
 type hit struct {
@@ -135,13 +136,14 @@ func (c canvas) header() {
 	c.fill(0, 0, width, 60, white)
 	c.fill(0, 59, width, 1, line)
 	c.terminal(20, 13)
-	c.t(64, 10, 148, 40, -19, ink, title)
-	c.round(210, 18, 130, 24, 5, tint, tint)
-	c.mid(210, 18, 130, 24, 13, blue, "内网 · "+a.protocols())
+	c.t(64, 10, 130, 40, -19, ink, title)
+	c.t(192, 10, 52, 40, 13, sub, update.Current)
+	c.round(244, 18, 122, 24, 5, tint, tint)
+	c.mid(244, 18, 122, 24, 13, blue, "内网 · "+a.protocols())
 	if label := a.updates.label(); label != "" {
-		c.round(350, 16, 128, 28, 6, tint, tint)
-		c.mid(350, 16, 128, 28, 13, blue, label)
-		button(350, 12, 128, 36, a.updateAction)
+		c.round(374, 16, 124, 28, 6, tint, tint)
+		c.mid(374, 16, 124, 28, 13, blue, label)
+		button(374, 12, 124, 36, a.updateAction)
 	}
 	label, status, dot := "启动服务", "服务未启动", gray
 	fill, fg := blue, white
@@ -153,7 +155,7 @@ func (c canvas) header() {
 		fill, fg = white, sub
 	}
 	if a.profile.FullControl {
-		c.t(485, 10, 164, 40, -14, warm, "完全控制已选中")
+		c.t(509, 10, 144, 40, -14, warm, "完全控制已选中")
 	}
 	c.round(657, 25, 10, 10, 5, dot, dot)
 	c.t(674, 10, 100, 40, 14, dot, status)

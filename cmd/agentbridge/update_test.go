@@ -148,3 +148,39 @@ func TestManualCheckJoinsSkippedStartup(t *testing.T) {
 		t.Fatal("manual check lost to startup skip")
 	}
 }
+
+func TestDownloadProgressRetry(t *testing.T) {
+	s := updateState{available: update.Release{Tag: "v9.0.0", Size: 1024, Signed: true}}
+	done := make(chan struct{}, 1)
+	notify := func() { done <- struct{}{} }
+	s.download(notify, func(_ context.Context, report func(int64)) ([]byte, error) {
+		report(1024)
+		return nil, update.ErrIntegrity
+	})
+	<-done
+	j := s.job
+	j.sample(j.lastTick.Add(time.Second))
+	if j.speed != 1024 {
+		t.Fatal(j.speed)
+	}
+	j.sample(j.lastTick.Add(time.Second))
+	if j.speed != 0 {
+		t.Fatal("speed remained nonzero during stall")
+	}
+	if show, err := s.finish(""); !show || !errors.Is(err, update.ErrIntegrity) || len(s.image) > 0 || s.available.Tag == "" {
+		t.Fatal("byte count must not authorize installation")
+	}
+	s.download(notify, func(_ context.Context, report func(int64)) ([]byte, error) {
+		report(256)
+		return nil, context.Canceled
+	})
+	<-done
+	j.received.Store(512)
+	if s.job.received.Load() != 256 {
+		t.Fatal("stale progress from previous job")
+	}
+	s.cancel()
+	if show, _ := s.finish(""); show || s.job != nil || len(s.image) > 0 {
+		t.Fatal("cancelled download delivered result")
+	}
+}

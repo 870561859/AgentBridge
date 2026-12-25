@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	Current      = "v1.1.2"
+	Current      = "v1.1.3"
 	repo         = "870561859/AgentBridge"
 	releases     = "https://api.github.com/repos/" + repo + "/releases?per_page=100"
 	maxSize      = 15 << 20
@@ -128,6 +128,25 @@ var github = &http.Client{
 }
 
 func fetch(ctx context.Context, url string, limit int64) ([]byte, error) {
+	return fetchProgress(ctx, url, limit, nil)
+}
+
+type progressReader struct {
+	io.Reader
+	read   int64
+	report func(int64)
+}
+
+func (r *progressReader) Read(b []byte) (int, error) {
+	n, err := r.Reader.Read(b)
+	if n > 0 {
+		r.read += int64(n)
+		r.report(r.read)
+	}
+	return n, err
+}
+
+func fetchProgress(ctx context.Context, url string, limit int64, report func(int64)) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
@@ -141,7 +160,11 @@ func fetch(ctx context.Context, url string, limit int64) ([]byte, error) {
 	if resp.StatusCode != http.StatusOK || resp.ContentLength > limit {
 		return nil, errors.New("无法获取 GitHub 发布文件")
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	body := io.LimitReader(resp.Body, limit+1)
+	if report != nil {
+		body = &progressReader{Reader: body, report: report}
+	}
+	data, err := io.ReadAll(body)
 	if err != nil {
 		return nil, err
 	}
@@ -169,6 +192,12 @@ func (r Release) verify(sig []byte, key ed25519.PublicKey) bool {
 }
 
 func (r Release) Download(ctx context.Context) ([]byte, error) {
+	return r.DownloadProgress(ctx, nil)
+}
+
+// DownloadProgress reports cumulative executable bytes. Only a successful
+// return authorizes installation, even when all bytes have arrived.
+func (r Release) DownloadProgress(ctx context.Context, report func(int64)) ([]byte, error) {
 	current, _ := version(Current)
 	v, ok := version(r.Tag)
 	if !ok || slices.Compare(v[:], current[:]) <= 0 || !r.Signed || r.Size <= 0 || r.Size > maxSize || len(r.Digest) != 64 {
@@ -185,7 +214,7 @@ func (r Release) Download(ctx context.Context) ([]byte, error) {
 	if err != nil || !r.verify(sig, key) {
 		return nil, ErrIntegrity
 	}
-	image, err := fetch(ctx, base, r.Size)
+	image, err := fetchProgress(ctx, base, r.Size, report)
 	if err != nil {
 		return nil, err
 	}

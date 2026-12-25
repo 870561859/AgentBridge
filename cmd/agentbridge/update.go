@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"sync/atomic"
+	"time"
 
 	"agentbridge/internal/update"
 )
@@ -15,12 +17,17 @@ type updateState struct {
 	image           []byte
 	job             *updateJob
 	installing      bool
+	failure         string
 }
 
 type updateJob struct {
-	cancel   context.CancelFunc
-	download bool
-	done     chan updateResult
+	cancel    context.CancelFunc
+	download  bool
+	done      chan updateResult
+	received  atomic.Int64
+	lastBytes int64
+	lastTick  time.Time
+	speed     float64
 }
 
 type updateResult struct {
@@ -43,29 +50,31 @@ func (s *updateState) check(manual bool, query func(context.Context) (update.Rel
 	}
 	s.pending = false
 	s.manual = manual
-	s.run(false, func(ctx context.Context) updateResult {
+	s.failure = ""
+	s.run(false, func(ctx context.Context, _ *updateJob) updateResult {
 		r, err := query(ctx)
 		return updateResult{release: r, err: err}
 	}, notify)
 }
 
-func (s *updateState) download(notify func()) {
+func (s *updateState) download(notify func(), get func(context.Context, func(int64)) ([]byte, error)) {
 	if s.job != nil || s.installing || len(s.image) > 0 {
 		return
 	}
+	s.failure = ""
 	r := s.available
-	s.run(true, func(ctx context.Context) updateResult {
-		image, err := r.Download(ctx)
+	s.run(true, func(ctx context.Context, j *updateJob) updateResult {
+		image, err := get(ctx, j.received.Store)
 		return updateResult{release: r, image: image, err: err}
 	}, notify)
 }
 
-func (s *updateState) run(download bool, work func(context.Context) updateResult, notify func()) {
+func (s *updateState) run(download bool, work func(context.Context, *updateJob) updateResult, notify func()) {
 	ctx, cancel := context.WithCancel(context.Background())
-	job := &updateJob{cancel, download, make(chan updateResult, 1)}
+	job := &updateJob{cancel: cancel, download: download, done: make(chan updateResult, 1), lastTick: time.Now()}
 	s.job = job
 	go func() {
-		result := work(ctx)
+		result := work(ctx, job)
 		if ctx.Err() == nil {
 			job.done <- result
 			notify()
@@ -128,14 +137,29 @@ func (s *updateState) label() string {
 	case s.installing:
 		return "正在更新…"
 	case s.job != nil && s.job.download:
-		return "正在下载 · 点击取消"
+		return "正在下载 · 查看"
 	case s.job != nil && s.manual:
 		return "正在检查更新…"
 	case len(s.image) > 0:
 		return "安装更新并重启"
+	case s.failure != "":
+		return "更新失败 · 重试"
 	case s.available.Tag != "":
 		return "发现新版本 · 查看"
 	default:
 		return ""
 	}
+}
+
+func (s *updateState) downloading() bool { return s.job != nil && s.job.download }
+
+// Sample on the UI thread, independently of network chunk size.
+func (j *updateJob) sample(now time.Time) {
+	elapsed := now.Sub(j.lastTick)
+	if elapsed < 500*time.Millisecond {
+		return
+	}
+	n := j.received.Load()
+	j.speed = float64(n-j.lastBytes) / elapsed.Seconds()
+	j.lastBytes, j.lastTick = n, now
 }

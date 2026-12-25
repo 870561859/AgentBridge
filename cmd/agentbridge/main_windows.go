@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 	"unsafe"
 
 	"agentbridge/internal/bridge"
@@ -36,6 +37,7 @@ const (
 	reminderReady = 0x8007
 	noticeTimer   = 1
 	trayTimer     = 2
+	updateTimer   = 3
 )
 
 var (
@@ -622,6 +624,13 @@ func wnd(h, msg, w, l uintptr) uintptr {
 		return 0
 	case 0x0113:
 		switch w {
+		case updateTimer:
+			if a.updates.downloading() {
+				a.updates.job.sample(time.Now())
+				if a.updates.dialog {
+					invalidate()
+				}
+			}
 		case noticeTimer:
 			a.notice, a.copied = "", noCopy
 			ui("KillTimer", h, noticeTimer)

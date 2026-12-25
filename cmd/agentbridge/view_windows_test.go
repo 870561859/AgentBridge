@@ -106,7 +106,7 @@ func TestPanelScaling(t *testing.T) {
 				t.Log(filepath.Base(file.Name()))
 			}
 			save("panel")
-			a.updates.available.Tag = "v1.1.3"
+			a.updates.available.Tag = "v1.1.4"
 			c.draw()
 			gd("GdiFlush")
 			matches := 0
@@ -121,7 +121,7 @@ func TestPanelScaling(t *testing.T) {
 			if dpi == 120 {
 				save("update")
 			}
-			a.updates.available = update.Release{Tag: "v1.1.3", Size: 8 << 20, Signed: true,
+			a.updates.available = update.Release{Tag: "v1.1.4", Size: 8 << 20, Signed: true,
 				Notes: [2]string{"改进文件传输时的进度显示", "优化高分辨率屏幕上的文字显示"}}
 			server := a.server
 			a.server, a.profile.FullControl, a.updates.dialog = nil, false, true
@@ -130,7 +130,7 @@ func TestPanelScaling(t *testing.T) {
 			if len(a.hits) != 4 {
 				t.Fatalf("background controls still active: %d", len(a.hits))
 			}
-			for _, target := range []point{{654, 165}, {300, 404}, {505, 404}, {613, 404}} {
+			for _, target := range []point{{654, 165}, {300, 404}, {480, 404}, {613, 404}} {
 				count := 0
 				for _, hit := range a.hits {
 					if hit.contains(px(int(target.X))*96/dpi, px(int(target.Y))*96/dpi) {
@@ -147,8 +147,22 @@ func TestPanelScaling(t *testing.T) {
 			save("reminder")
 			a.server, a.profile.FullControl = server, true
 			c.draw()
+			if len(a.hits) != 4 {
+				t.Fatal("missing download while running")
+			}
+			a.updates.job = &updateJob{download: true, speed: 1.2 * (1 << 20)}
+			a.updates.job.received.Store(5452596)
+			c.draw()
+			gd("GdiFlush")
+			save("progress")
 			if len(a.hits) != 3 {
-				t.Fatal("update enabled while running")
+				t.Fatal("unexpected download actions")
+			}
+			a.updates.job = nil
+			a.updates.image = []byte("verified")
+			c.draw()
+			if len(a.hits) != 3 {
+				t.Fatal("missing stop and install action")
 			}
 			a.updates = updateState{}
 			for _, test := range []struct {

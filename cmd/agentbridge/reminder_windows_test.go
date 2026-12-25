@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"runtime"
 	"testing"
 	"unsafe"
@@ -70,9 +71,40 @@ func TestReminderActions(t *testing.T) {
 		t.Fatal("manual check must show skipped version")
 	}
 	a.server = &bridge.Server{}
-	a.acceptUpdate()
-	if a.updates.job != nil || !a.updates.dialog {
-		t.Fatal("active service must prevent download")
+	srv := a.server
+	a.beginDownload(func(ctx context.Context, report func(int64)) ([]byte, error) {
+		report(123)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	})
+	if !a.updates.downloading() || !a.updates.dialog || a.server != srv {
+		t.Fatal("download interrupted service")
+	}
+	a.dismissUpdate()
+	a.offerUpdate()
+	if !a.updates.dialog || !a.updates.downloading() {
+		t.Fatal("background progress lost")
+	}
+	a.cancelDownload()
+	if a.updates.job != nil || a.server != srv || a.updates.dialog {
+		t.Fatal("cancel interrupted service")
+	}
+	a.dismissUpdate()
+	for _, failure := range []error{update.ErrIntegrity, context.DeadlineExceeded, nil} {
+		done := make(chan updateResult, 1)
+		result := updateResult{release: r, err: failure}
+		if failure == nil {
+			result.image = []byte("verified")
+		}
+		done <- result
+		a.updates = updateState{dialog: true, available: r, job: &updateJob{download: true, done: done, cancel: func() {}}}
+		a.finishUpdate()
+		if a.server != srv || a.updates.installing || a.updates.downloading() || !a.updates.dialog {
+			t.Fatal("service interrupted before confirmation")
+		}
+		if (a.updates.failure != "") != (failure != nil) || (len(a.updates.image) > 0) != (failure == nil) {
+			t.Fatal("incorrect download result")
+		}
 	}
 	a.dismissUpdate()
 	r.Tag = "v1.1.3"
