@@ -1,13 +1,17 @@
 package main
 
 import (
+	"encoding/json"
 	"net"
 	"net/netip"
 	"runtime"
+	"slices"
 	"testing"
+	"time"
 	"unsafe"
 
 	"agentbridge/internal/profile"
+	"golang.org/x/crypto/ssh"
 )
 
 // No keyboard input is generated. Register real shortcuts on a hidden test
@@ -119,6 +123,34 @@ func TestServiceHotkeys(t *testing.T) {
 	if a.server != nil {
 		t.Fatal("toggle did not stop")
 	}
+	// Exercise both the dedicated pair and the toggle after the user selected
+	// full control. Check the actual SSH permissions, not just the UI flag.
+	a.full = true
+	press(busy)
+	checkServiceMode(t, "full")
+	press(keys[1])
+	press(keys[1])
+	if a.server != nil || !a.full {
+		t.Fatal("stop hotkey cleared the selected control mode")
+	}
+	press(busy)
+	checkServiceMode(t, "full")
+	press(keys[2])
+	if a.server != nil || !a.full {
+		t.Fatal("toggle hotkey cleared the selected control mode")
+	}
+	press(keys[2])
+	checkServiceMode(t, "full")
+	a.toggle() // Stopping from the window still revokes full control.
+	if a.server != nil || a.full {
+		t.Fatal("explicit stop did not reset mode")
+	}
+	press(keys[2])
+	checkServiceMode(t, "workspace")
+	press(keys[1])
+	if a.server != nil || a.full {
+		t.Fatal("hotkey changed workspace mode")
+	}
 	if err := a.setHotkey(startService, hotkey{}); err != nil {
 		t.Fatal(err)
 	}
@@ -131,4 +163,38 @@ func TestServiceHotkeys(t *testing.T) {
 		t.Fatal("shortcut still reserved after release")
 	}
 	a.unregisterKey(keys[1])
+}
+
+func checkServiceMode(t *testing.T, want string) {
+	t.Helper()
+	if a.server == nil {
+		t.Fatal("service did not start")
+	}
+	client, err := ssh.Dial("tcp", a.server.Address(), &ssh.ClientConfig{
+		User: "agent", Auth: []ssh.AuthMethod{ssh.Password(a.profile.Password())},
+		HostKeyCallback: ssh.FixedHostKey(a.profile.Signer.PublicKey()), Timeout: 3 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	session, err := client.NewSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	data, err := session.Output("status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var state struct {
+		Mode     string
+		Commands []string
+	}
+	if err = json.Unmarshal(data, &state); err != nil {
+		t.Fatal(err)
+	}
+	if state.Mode != want || slices.Contains(state.Commands, "powershell") != (want == "full") {
+		t.Fatalf("expected %s, got %+v", want, state)
+	}
 }

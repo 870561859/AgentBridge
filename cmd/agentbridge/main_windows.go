@@ -187,6 +187,13 @@ func (a *app) listen(addr netip.AddrPort) {
 	invalidate()
 }
 func (a *app) stop() {
+	a.full = false
+	a.stopListener()
+}
+
+// A service hotkey stops all sessions but keeps the user's mode selection
+// for this process. Explicit stops and shutdown use stop to revoke it.
+func (a *app) stopListener() {
 	a.clearCopyFeedback()
 	a.cancelCheck()
 	if a.server != nil {
@@ -198,7 +205,6 @@ func (a *app) stop() {
 	event := a.indicator.stop(a.canNotify())
 	a.frame = trayStopped
 	a.visible = false
-	a.full = false
 	a.tray(1)
 	a.notify(event)
 	invalidate()

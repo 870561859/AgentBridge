@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	Current      = "v0.1.0-rc.4"
+	Current      = "v1.0.0"
 	repo         = "870561859/AgentBridge"
 	releases     = "https://api.github.com/repos/" + repo + "/releases?per_page=100"
 	maxSize      = 15 << 20

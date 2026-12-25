@@ -65,6 +65,9 @@ func (a *app) tray(action uintptr) {
 		return
 	}
 	tip := "内网服务已停止"
+	if a.full {
+		tip = "服务已停止 · 下次启动仍为完全控制"
+	}
 	if a.server != nil {
 		tip = "内网 · 工作目录模式"
 		if a.full {

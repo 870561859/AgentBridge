@@ -171,7 +171,12 @@ func (a *app) serviceHotkey(id, event uintptr) {
 		}
 		running := a.server != nil || a.check != nil
 		if action == toggleService || (action == startService && !running) || (action == stopService && running) {
-			a.toggle()
+			if a.server != nil {
+				a.stopListener()
+				a.info("服务已停止，连接已断开。下次启动沿用当前控制模式。")
+			} else {
+				a.toggle() // Start service or cancel a pending firewall check.
+			}
 		}
 		return
 	}
@@ -182,7 +187,7 @@ func (c canvas) hotkeySettings() {
 	y := 84 + (heightNow()-height)/2
 	c.round(88, y, 752, 462, 14, white, line)
 	c.t(120, y+21, 420, 32, -21, ink, "服务快捷键")
-	c.t(120, y+56, 660, 26, 14, sub, "程序在托盘时也能使用。可分别设置启停键，也可只设一个切换键。")
+	c.t(120, y+56, 660, 26, 14, sub, "快捷键在托盘中也能使用。快捷键启停会保留当前控制模式，包括完全控制。")
 	c.fill(120, y+97, 688, 1, line)
 	desc := [hotkeyCount]string{"服务已运行时保持不变", "停止服务并断开现有连接", "按一次启动，再按一次停止"}
 	for i, field := range hotkeyFields(&a.profile.ServiceHotkeys) {
