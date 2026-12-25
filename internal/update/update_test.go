@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -178,5 +179,29 @@ func TestSignedArtifact(t *testing.T) {
 	r := Release{Tag: Current, Digest: fmt.Sprintf("%x", sha256.Sum256(image))}
 	if err != nil || !r.verify(sig, key) {
 		t.Fatal("publisher signature failed")
+	}
+}
+
+func TestReleaseNotes(t *testing.T) {
+	body := "## Windows\r\n\r\n- **改进** `SFTP` 传输\r\n" +
+		"[下载](https://example.com)\n<img src=x>\n```sh\nnot a change\n```\n" +
+		"* 修复\u0000窗口\u202e显示\n- 第三条"
+	b, err := json.Marshal([]map[string]any{
+		{"tag_name": "v1.1.2", "body": body, "assets": []map[string]any{{"name": "AgentBridge.exe", "state": "uploaded", "size": 42}}},
+		{"tag_name": "v1.1.3", "body": "wrong draft", "draft": true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := selectRelease(b, "v1.1.1")
+	if err != nil || r.Notes != [2]string{"改进 SFTP 传输", "修复窗口显示"} {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if got := releaseNotes("## 标题\n---\n> quote\nhttps://example.org"); got != [2]string{} {
+		t.Fatal(got)
+	}
+	long := releaseNotes(strings.Repeat("测", 200))
+	if len([]rune(long[0])) != 96 || !strings.HasSuffix(long[0], "…") {
+		t.Fatal("unbounded notes")
 	}
 }

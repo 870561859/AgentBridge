@@ -184,3 +184,27 @@ func TestServiceHotkeysPersist(t *testing.T) {
 		}
 	}
 }
+
+func TestSkippedUpdatePersists(t *testing.T) {
+	dir := t.TempDir()
+	p, err := Load(dir, testProtector{})
+	if err != nil || p.SkippedUpdate != "" {
+		t.Fatal("default skip", err)
+	}
+	cfg := p.Copy()
+	cfg.Fixed = true
+	cfg.SFTP = false
+	if err = p.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	pw := p.Password()
+	cfg = p.Copy()
+	cfg.SkippedUpdate = "v1.1.2"
+	if err = p.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	p, err = Load(dir, testProtector{})
+	if err != nil || p.SkippedUpdate != cfg.SkippedUpdate || p.Password() != pw || p.SFTP {
+		t.Fatal("reload lost skip or changed existing preferences", err)
+	}
+}

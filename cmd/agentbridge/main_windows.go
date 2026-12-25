@@ -33,6 +33,7 @@ const (
 	firewallReady = 0x8004
 	updateReady   = 0x8005
 	installReady  = 0x8006
+	reminderReady = 0x8007
 	noticeTimer   = 1
 	trayTimer     = 2
 )
@@ -135,8 +136,12 @@ func (a *app) show() {
 	a.restoring()
 	ui("ShowWindow", a.hwnd, 9)
 	ui("SetForegroundWindow", a.hwnd)
+	if a.updates.pending {
+		ui("PostMessageW", a.hwnd, reminderReady, 0, 0)
+	}
 }
 func (a *app) hide() {
+	a.dismissUpdate()
 	a.closeHotkeySettings()
 	a.visible = false
 	invalidate()
@@ -149,6 +154,8 @@ func (a *app) hide() {
 	}
 }
 func (a *app) start() {
+	a.updates.pending = false
+	a.dismissUpdate()
 	if !slices.Contains(network.Addresses(), a.ip) {
 		a.ip = network.Preferred()
 	}
@@ -569,6 +576,10 @@ func wnd(h, msg, w, l uintptr) uintptr {
 			layoutWindow(int(w&0xffff), suggested, false)
 			return 0
 		}
+	case 0x0006: // WM_ACTIVATE: wait until the foreground transition is complete.
+		if w&0xffff != 0 && a.updates.pending {
+			ui("PostMessageW", h, reminderReady, 0, 0)
+		}
 	case 0x0018: // WM_SHOWWINDOW, including a second launch restoring the first
 		if w != 0 && a.inTray {
 			a.restoring()
@@ -603,6 +614,9 @@ func wnd(h, msg, w, l uintptr) uintptr {
 		}
 	case refresh:
 		invalidate()
+		return 0
+	case reminderReady:
+		a.maybeShowUpdate()
 		return 0
 	case updateReady:
 		a.finishUpdate()
@@ -651,7 +665,7 @@ func wnd(h, msg, w, l uintptr) uintptr {
 		invalidate()
 		return 0
 	case 0x020a:
-		if a.hotkeys.open {
+		if a.hotkeys.open || a.updates.dialog {
 			return 0
 		}
 		p := point{int32(int16(l)), int32(int16(l >> 16))}
@@ -663,6 +677,16 @@ func wnd(h, msg, w, l uintptr) uintptr {
 		a.scroll(int(p.Y) >= px(530) || int(p.X) >= px(566) && int(p.Y) >= px(466), dir)
 		return 0
 	case 0x100, 0x104: // WM_KEYDOWN and WM_SYSKEYDOWN
+		if a.updates.dialog && msg == 0x100 {
+			switch w {
+			case 27:
+				a.dismissUpdate()
+				return 0
+			case 9, 13, 32: // Tab and activation only target the dialog.
+			default:
+				return 0
+			}
+		}
 		if a.hotkeys.open && a.hotkeyInput(w, l) {
 			return 0
 		}

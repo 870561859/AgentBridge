@@ -447,6 +447,10 @@ func (c canvas) draw() {
 	} else {
 		c.mainPanel()
 	}
+	if a.updates.dialog {
+		a.hits = a.hits[:0]
+		c.updateReminder()
+	}
 	if a.focus >= 0 && a.focus < len(a.hits) {
 		b := a.hits[a.focus]
 		r := box(b.x, b.y, b.w, b.h)

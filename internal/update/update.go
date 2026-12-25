@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	Current      = "v1.1.0"
+	Current      = "v1.1.1"
 	repo         = "870561859/AgentBridge"
 	releases     = "https://api.github.com/repos/" + repo + "/releases?per_page=100"
 	maxSize      = 15 << 20
@@ -36,6 +36,7 @@ type Release struct {
 	Size   int64
 	Digest string
 	Signed bool
+	Notes  [2]string
 }
 
 func (r Release) Page() string {
@@ -67,6 +68,7 @@ func version(s string) ([4]int, bool) {
 
 type listing struct {
 	Tag        string `json:"tag_name"`
+	Body       string
 	Draft      bool
 	Prerelease bool
 	Assets     []struct {
@@ -107,6 +109,7 @@ func selectRelease(data []byte, current string) (Release, error) {
 			}
 		}
 		if candidate.Size > 0 && candidate.Size <= maxSize {
+			candidate.Notes = releaseNotes(item.Body)
 			best, result = v, candidate
 		}
 	}

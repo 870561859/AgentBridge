@@ -36,6 +36,7 @@ type Settings struct {
 	Folders           []Folder
 	TrayNotifications bool
 	SFTP              bool
+	SkippedUpdate     string `json:",omitempty"`
 	ServiceHotkeys    ServiceHotkeys
 }
 

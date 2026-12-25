@@ -15,6 +15,7 @@ func (a *app) updateNotifier() func() {
 
 func (a *app) checkUpdates(manual bool) {
 	if manual {
+		a.dismissUpdate()
 		a.show()
 		a.focus = -1
 	}
@@ -40,12 +41,16 @@ func (a *app) updateAction() {
 
 func (a *app) finishUpdate() {
 	before := a.updates.label()
-	show, err := a.updates.finish()
+	show, err := a.updates.finish(a.profile.SkippedUpdate)
 	if before != a.updates.label() {
 		a.focus = -1
 	}
 	invalidate()
-	if !show || a.inTray || ui("IsWindowEnabled", a.hwnd) == 0 {
+	if !show {
+		a.maybeShowUpdate()
+		return
+	}
+	if a.inTray || ui("IsWindowEnabled", a.hwnd) == 0 {
 		return
 	}
 	switch {
@@ -65,31 +70,77 @@ func (a *app) finishUpdate() {
 	}
 }
 
+func (a *app) maybeShowUpdate() {
+	if !a.updates.pending {
+		return
+	}
+	foreground := !a.inTray && ui("IsWindowVisible", a.hwnd) != 0 && ui("GetForegroundWindow") == a.hwnd
+	busy := a.server != nil || a.check != nil || a.hotkeys.open || ui("IsWindowEnabled", a.hwnd) == 0
+	if a.updates.takeReminder(foreground, busy) {
+		a.offerUpdate()
+	}
+}
+
+// The reminder is drawn by the main window. Clear the previous hit targets
+// immediately so input queued before the next paint cannot click through.
 func (a *app) offerUpdate() {
 	s := &a.updates
-	r := s.available
-	version := fmt.Sprintf("AgentBridge  %s  →  %s\n\n", update.Current, r.Tag)
-	if !r.Signed {
-		if confirm(version + "此版本缺少更新签名，无法在程序内安装。\n是否打开 GitHub 发布页查看详情？") {
-			report(windows.ShellExecute(windows.Handle(a.hwnd), u("open"), u(r.Page()), nil, nil, 1))
-		}
+	if s.available.Tag == "" || s.installing || s.job != nil {
 		return
 	}
-	if a.server != nil || a.check != nil {
-		alert(version+"为避免中断连接，请先停止服务或结束防火墙检查，再点击顶部更新提示。", 64)
-		return
-	}
+	s.pending = false
 	if len(s.image) > 0 {
-		if confirm(version + "更新包已校验。现在安装并重新启动程序吗？") {
+		if a.server != nil || a.check != nil {
+			alert("请先停止服务或结束防火墙检查，再安装更新。", 64)
+			return
+		}
+		if confirm(fmt.Sprintf("AgentBridge  %s  →  %s\n\n更新包已校验。现在安装并重新启动程序吗？", update.Current, s.available.Tag)) {
 			a.installUpdate()
 		}
 		return
 	}
-	prompt := fmt.Sprintf("从 GitHub 下载 %.1f MB，校验通过后安装并重启。\n固定密码和本地设置会保留，临时密码会更换。\n\n现在更新吗？", float64(r.Size)/(1<<20))
-	if confirm(version + prompt) {
-		s.download(a.updateNotifier())
-		invalidate()
+	a.closeHotkeySettings()
+	s.dialog = true
+	a.visible, a.focus, a.hits = false, -1, nil
+	invalidate()
+}
+
+func (a *app) dismissUpdate() {
+	if !a.updates.dialog {
+		return
 	}
+	a.updates.dialog = false
+	a.focus, a.hits = -1, nil
+	invalidate()
+}
+
+func (a *app) skipUpdate() {
+	if !a.updates.dialog {
+		return
+	}
+	cfg := a.profile.Copy()
+	cfg.SkippedUpdate = a.updates.available.Tag
+	if err := a.profile.Save(cfg); err != nil {
+		report(err)
+		return
+	}
+	a.dismissUpdate()
+	a.updates.available = update.Release{}
+	a.info("已跳过 " + cfg.SkippedUpdate + "。仍可在「…」中手动检查更新。")
+}
+
+func (a *app) acceptUpdate() {
+	s := &a.updates
+	if !s.dialog || s.installing || s.job != nil || a.server != nil || a.check != nil {
+		return
+	}
+	a.dismissUpdate()
+	if !s.available.Signed {
+		report(windows.ShellExecute(windows.Handle(a.hwnd), u("open"), u(s.available.Page()), nil, nil, 1))
+		return
+	}
+	s.download(a.updateNotifier())
+	invalidate()
 }
 
 type installResult struct {

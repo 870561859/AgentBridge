@@ -97,7 +97,12 @@ func TestServiceHotkeys(t *testing.T) {
 		t.Fatal("editing triggered a service action")
 	}
 	a.closeHotkeySettings()
+	a.updates.available.Tag = "v1.1.2"
+	a.updates.pending = true
 	press(keys[0])
+	if a.updates.pending || a.updates.dialog || a.updates.label() == "" {
+		t.Fatal("starting from tray should keep only the update header")
+	}
 	running := a.server
 	if running == nil || !a.inTray || a.full {
 		t.Fatal("start shortcut failed in tray")
@@ -126,7 +131,11 @@ func TestServiceHotkeys(t *testing.T) {
 	// Exercise both the dedicated pair and the toggle after the user selected
 	// full control. Check the actual SSH permissions, not just the UI flag.
 	a.full = true
+	a.updates.dialog = true
 	press(busy)
+	if a.updates.dialog || a.updates.label() == "" {
+		t.Fatal("start hotkey did not dismiss reminder")
+	}
 	checkServiceMode(t, "full")
 	press(keys[1])
 	press(keys[1])

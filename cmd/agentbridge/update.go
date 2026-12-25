@@ -10,6 +10,7 @@ import (
 // they post the completion message, even if the user hides or closes the UI.
 type updateState struct {
 	started, manual bool
+	pending, dialog bool
 	available       update.Release
 	image           []byte
 	job             *updateJob
@@ -40,6 +41,7 @@ func (s *updateState) check(manual bool, query func(context.Context) (update.Rel
 		}
 		return
 	}
+	s.pending = false
 	s.manual = manual
 	s.run(false, func(ctx context.Context) updateResult {
 		r, err := query(ctx)
@@ -80,7 +82,7 @@ func (s *updateState) cancel() {
 }
 
 // A stale message after cancellation must never block the UI thread.
-func (s *updateState) finish() (show bool, err error) {
+func (s *updateState) finish(skipped string) (show bool, err error) {
 	if s.job == nil {
 		return false, nil
 	}
@@ -91,11 +93,34 @@ func (s *updateState) finish() (show bool, err error) {
 		if result.err == nil {
 			s.available = result.release
 			s.image = result.image
+			// Skipping applies only to the automatic check for this exact
+			// release. A manual check, even one joining this job, still wins.
+			if !show && s.available.Tag == skipped {
+				s.available = update.Release{}
+			}
+			s.pending = !show && s.available.Tag != ""
 		}
 		return show, result.err
 	default:
 		return false, nil
 	}
+}
+
+// A hidden window may defer the first offer until the user comes back.
+// Once service activity starts, leave only the normal header action.
+func (s *updateState) takeReminder(foreground, busy bool) bool {
+	if !s.pending {
+		return false
+	}
+	if busy {
+		s.pending = false
+		return false
+	}
+	if !foreground {
+		return false
+	}
+	s.pending = false
+	return true
 }
 
 func (s *updateState) label() string {

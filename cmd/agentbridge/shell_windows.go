@@ -249,6 +249,7 @@ func (a *app) more() {
 	}
 	add("退出程序并停止服务", func() { ui("DestroyWindow", a.hwnd) })
 	if i := menu(items...); i >= 0 && i < len(actions) && !a.updates.installing {
+		a.dismissUpdate()
 		actions[i]()
 	}
 }

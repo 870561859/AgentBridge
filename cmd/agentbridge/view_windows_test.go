@@ -14,6 +14,7 @@ import (
 
 	"agentbridge/internal/bridge"
 	"agentbridge/internal/profile"
+	"agentbridge/internal/update"
 )
 
 // Render only synthetic data into a private, top-down bitmap. This test never
@@ -105,7 +106,7 @@ func TestPanelScaling(t *testing.T) {
 				t.Log(filepath.Base(file.Name()))
 			}
 			save("panel")
-			a.updates.available.Tag = "v1.0.0"
+			a.updates.available.Tag = "v1.1.2"
 			c.draw()
 			gd("GdiFlush")
 			matches := 0
@@ -119,6 +120,35 @@ func TestPanelScaling(t *testing.T) {
 			}
 			if dpi == 120 {
 				save("update")
+			}
+			a.updates.available = update.Release{Tag: "v1.1.2", Size: 8 << 20, Signed: true,
+				Notes: [2]string{"改进文件传输时的进度显示", "优化高分辨率屏幕上的文字显示"}}
+			server := a.server
+			a.server, a.full, a.updates.dialog = nil, false, true
+			c.draw()
+			gd("GdiFlush")
+			if len(a.hits) != 4 {
+				t.Fatalf("background controls still active: %d", len(a.hits))
+			}
+			for _, target := range []point{{654, 165}, {300, 404}, {505, 404}, {613, 404}} {
+				count := 0
+				for _, hit := range a.hits {
+					if hit.contains(px(int(target.X))*96/dpi, px(int(target.Y))*96/dpi) {
+						count++
+					}
+					if hit.contains(810, 112) || hit.contains(800, 30) {
+						t.Fatal("background action enabled")
+					}
+				}
+				if count != 1 {
+					t.Fatal("missing reminder action", target, count)
+				}
+			}
+			save("reminder")
+			a.server, a.full = server, true
+			c.draw()
+			if len(a.hits) != 3 {
+				t.Fatal("update enabled while running")
 			}
 			a.updates = updateState{}
 			for _, test := range []struct {
