@@ -1,4 +1,4 @@
 interface:
   display_name: "远程开发助手"
-  short_description: "按 Windows 端的当前授权协助项目开发、系统日志查询与故障排查"
-  default_prompt: "使用 $agentbridge-windows 核对这台 Windows 开发机当前的控制模式和可用目录，仅汇报权限范围。"
+  short_description: "连接 Windows 或苹果芯片 Mac，按项目配对或仅本次协助开发与排障"
+  default_prompt: "使用 $agentbridge-windows 检查本项目本地开发机的连接和当前权限，只报告控制模式与可用目录。"

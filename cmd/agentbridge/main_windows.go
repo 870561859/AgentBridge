@@ -96,6 +96,8 @@ type app struct {
 	hits                              []hit
 	focus                             int
 	notice                            string
+	copied                            copyMode
+	hotkeys                           hotkeyState
 }
 
 var a app
@@ -119,6 +121,7 @@ func report(err error) {
 func confirm(text string) bool { return alert(text, 0x134) == 6 }
 func invalidate()              { ui("InvalidateRect", a.hwnd, 0, 0) }
 func (a *app) info(msg string) {
+	a.copied = noCopy
 	a.notice = msg
 	ui("SetTimer", a.hwnd, noticeTimer, 5000, 0)
 	invalidate()
@@ -129,6 +132,7 @@ func (a *app) show() {
 	ui("SetForegroundWindow", a.hwnd)
 }
 func (a *app) hide() {
+	a.closeHotkeySettings()
 	a.visible = false
 	invalidate()
 	if a.trayReady {
@@ -178,6 +182,7 @@ func (a *app) listen(addr netip.AddrPort) {
 	invalidate()
 }
 func (a *app) stop() {
+	a.clearCopyFeedback()
 	a.cancelCheck()
 	if a.server != nil {
 		srv := a.server
@@ -308,28 +313,110 @@ func (a *app) passwordLabel() string {
 	}
 	return "临时密码"
 }
-func (a *app) connection(mask bool) string {
-	pass := a.profile.Password()
-	if mask {
-		pass = "•••••••• （复制时包含实际密码）"
+
+type copyMode int
+
+const (
+	noCopy copyMode = iota
+	useOnce
+	rememberProject
+)
+
+func (mode copyMode) confirmation() string {
+	switch mode {
+	case useOnce:
+		return "已复制到剪贴板。请私密发送给助手，仅供本次使用。"
+	case rememberProject:
+		return "已复制配对请求。请发给当前项目的助手，其他项目须单独配对。"
 	}
-	return fmt.Sprintf("AgentBridge / SSH · 内网\r\n地址 %s\r\n端口 %d\r\n用户 agent\r\n%s %s\r\n主机指纹 %s\r\n主机公钥 %s\r\n先核验主机身份，使用密码认证。执行 status 获取实际权限，勿复述密码。工作目录支持 list、read、write、mkdir、delete。完全控制使用 powershell，脚本从标准输入传入。", a.ip, a.profile.Port, a.passwordLabel(), pass, ssh.FingerprintSHA256(a.profile.Signer.PublicKey()), strings.TrimSpace(string(ssh.MarshalAuthorizedKey(a.profile.Signer.PublicKey()))))
+	return ""
 }
-func (a *app) copy() {
+
+func (a *app) previewConnection() {
+	switch menu("预览仅本次复制", "预览项目配对（固定密码，仅当前项目可用）") {
+	case 0:
+		alert(a.connection(useOnce, true), 64)
+	case 1:
+		alert(a.connection(rememberProject, true), 64)
+	}
+}
+
+func (a *app) connection(mode copyMode, mask bool) string {
+	label := a.passwordLabel()
+	if mode == rememberProject {
+		if !mask && !a.profile.Fixed {
+			return ""
+		}
+		label = "固定密码"
+	}
+	pass := "•••••••• （复制时包含实际密码）"
+	if !mask {
+		pass = a.profile.Password()
+	}
+	key := a.profile.Signer.PublicKey()
+	card := fmt.Sprintf("AgentBridge / SSH · 内网\r\n地址 %s\r\n端口 %d\r\n用户 agent\r\n%s %s\r\n主机指纹 %s\r\n主机公钥 %s\r\n", a.ip, a.profile.Port, label, pass, ssh.FingerprintSHA256(key), strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))))
+	if mode == rememberProject {
+		return fmt.Sprintf("我的本地开发机是这台 Windows 电脑（%s:%d）。请在当前项目里记住它。\r\n【仅限当前项目】这是项目级配对，其他项目不得使用。禁止写入全局配置或跨项目复用。\r\n\r\n", a.ip, a.profile.Port) + card +
+			"\r\n请用 agentbridge-windows 完成本项目配对。先核对主机公钥和指纹，匹配后用密码登录。这次在开发机上只执行 status 确认权限。\r\n" +
+			"验证成功后，把固定密码加密保存在助手本机，按用户、项目和主机区分。不要复述密码，也不要把密码写入项目、日志或命令行。\r\n" +
+			"在当前项目根目录创建或更新 AGENTS.md 的「本地开发机」小节，记录地址、端口、用户名、主机指纹、凭证引用和复用方法。保留其他内容，不重复追加。\r\n" +
+			"以后在这个项目里，我说「本地开发机」就指它。接到任务时直接复用凭证，先查 status，再按本次要求和实际权限操作。\r\n" +
+			"无法确定当前项目、主机身份不符或无法安全保存时，请停止配对并说明原因。完成后告诉我绑定的项目、当前权限和下次能否直接使用，明确提醒其他项目需要单独配对。"
+	}
+	return "仅本次使用，不保存。请勿复述密码，不要将连接信息写入项目、日志或命令行，也不要更改已有配对。\r\n\r\n" + card +
+		"\r\n请先核对主机公钥和指纹，匹配后使用本次提供的密码登录，执行 status 确认权限。只按我本次的要求操作。\r\n" +
+		"工作目录支持 list、read、write、mkdir、delete。完全控制使用 powershell，脚本从标准输入传入。"
+}
+func (a *app) prepareConnection(mode copyMode) string {
+	if mode != useOnce && mode != rememberProject {
+		return ""
+	}
 	if a.server == nil {
 		a.info("请先启动服务，再复制当前连接信息。")
-		return
+		return ""
 	}
 	if !slices.Contains(network.Addresses(), a.ip) {
 		a.stop()
 		a.info("当前地址已失效，请重新启动服务。")
-		return
+		return ""
 	}
-	if e := clipboard(a.connection(false)); e != nil {
-		report(e)
-		return
+	if mode == rememberProject && !a.profile.Fixed {
+		// The listener owns a password snapshot. Switch using the normal
+		// settings path and never copy while a restart is pending or failed.
+		if !a.edit(func(s *profile.Settings) { s.Fixed = true }) || a.server == nil {
+			return ""
+		}
 	}
-	a.info("已复制连接信息和密码，请仅粘贴到可信的私密会话。")
+	return a.connection(mode, false)
+}
+func (a *app) copyConnection(mode copyMode) {
+	report(a.copyTo(mode, clipboard))
+}
+
+func (a *app) clearCopyFeedback() {
+	if a.copied != noCopy {
+		a.copied, a.notice = noCopy, ""
+		ui("KillTimer", a.hwnd, noticeTimer)
+		invalidate()
+	}
+}
+
+func (a *app) copyTo(mode copyMode, put func(string) error) error {
+	if mode != useOnce && mode != rememberProject {
+		return nil
+	}
+	a.clearCopyFeedback()
+	card := a.prepareConnection(mode)
+	if card == "" {
+		return nil
+	}
+	if err := put(card); err != nil {
+		a.info("复制失败，请重试。")
+		return err
+	}
+	a.info(mode.confirmation())
+	a.copied = mode
+	return nil
 }
 func (a *app) add() {
 	path := chooseFolder()
@@ -471,6 +558,7 @@ func wnd(h, msg, w, l uintptr) uintptr {
 			return 0
 		}
 	case 0x0002:
+		a.releaseHotkeys()
 		a.restoring()
 		a.stop()
 		a.tray(2)
@@ -505,14 +593,20 @@ func wnd(h, msg, w, l uintptr) uintptr {
 	case 0x0113:
 		switch w {
 		case noticeTimer:
-			a.notice = ""
+			a.notice, a.copied = "", noCopy
 			ui("KillTimer", h, noticeTimer)
 			invalidate()
 		case trayTimer:
 			a.updateIndicator(0)
 		}
 		return 0
+	case 0x0312: // WM_HOTKEY
+		if ui("IsWindowEnabled", h) != 0 {
+			a.serviceHotkey(w, l)
+		}
+		return 0
 	case 0x0008:
+		a.hotkeys.cancelCapture()
 		a.visible = false
 		invalidate()
 		return 0
@@ -529,6 +623,9 @@ func wnd(h, msg, w, l uintptr) uintptr {
 		invalidate()
 		return 0
 	case 0x020a:
+		if a.hotkeys.open {
+			return 0
+		}
 		p := point{int32(int16(l)), int32(int16(l >> 16))}
 		ui("ScreenToClient", h, uintptr(unsafe.Pointer(&p)))
 		dir := 1
@@ -537,7 +634,13 @@ func wnd(h, msg, w, l uintptr) uintptr {
 		}
 		a.scroll(int(p.Y) >= px(530) || int(p.X) >= px(566) && int(p.Y) >= px(466), dir)
 		return 0
-	case 0x100:
+	case 0x100, 0x104: // WM_KEYDOWN and WM_SYSKEYDOWN
+		if a.hotkeys.open && a.hotkeyInput(w, l) {
+			return 0
+		}
+		if msg == 0x104 {
+			break
+		}
 		switch w {
 		case 9:
 			if len(a.hits) > 0 {
@@ -613,6 +716,7 @@ func initApp() error {
 	resize(true)
 	a.loadTrayIcons(uintptr(instance))
 	a.tray(0)
+	a.restoreHotkeys()
 	ui("ShowWindow", a.hwnd, 1)
 	ui("UpdateWindow", a.hwnd)
 	return nil

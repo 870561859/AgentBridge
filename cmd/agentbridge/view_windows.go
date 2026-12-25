@@ -161,6 +161,25 @@ func (c canvas) header() {
 	button(870, 8, 44, 44, a.more)
 }
 
+func (c canvas) copyButton(x, w int, label string, mode copyMode) {
+	const y, h = 92, 40
+	fill, edge, fg := blue, blue, white
+	if mode == useOnce {
+		fill, edge, fg = tint, 0xc4d7fe, blue
+	}
+	if a.copied == mode {
+		c.round(x, y, w, h, 8, green, green)
+		left := x + (w-84)/2
+		c.stroke(left, y+20, left+5, y+25, 2, white)
+		c.stroke(left+5, y+25, left+14, y+15, 2, white)
+		c.mid(left+14, y, 78, h, -14, white, "复制成功")
+	} else {
+		c.round(x, y, w, h, 8, fill, edge)
+		c.mid(x, y, w, h, -14, fg, label)
+	}
+	button(x, y, w, h, func() { a.copyConnection(mode) })
+}
+
 func (c canvas) connect() {
 	c.round(16, 78, 896, 88, 12, white, line)
 	c.round(36, 98, 48, 48, 12, tint, tint)
@@ -172,34 +191,42 @@ func (c canvas) connect() {
 	c.fill(54, 132, 12, 2, blue)
 	c.t(102, 94, 140, 23, 14, sub, "本机地址")
 	c.arrow(166, 103)
-	c.t(102, 117, 159, 29, -15, ink, a.ip.String())
-	button(96, 90, 163, 60, a.address)
-	c.t(270, 94, 90, 23, 14, sub, "连接端口")
-	c.arrow(334, 103)
-	c.t(270, 117, 94, 29, -15, ink, fmt.Sprint(a.profile.Port))
-	button(265, 90, 98, 60, a.port)
-	c.t(372, 94, 75, 23, 14, sub, "用户名")
-	c.t(372, 117, 75, 29, -15, ink, "agent")
-	c.t(466, 94, 90, 23, 14, sub, a.passwordLabel())
-	c.arrow(530, 103)
-	button(456, 89, 112, 28, a.selectPassword)
+	c.t(102, 117, 145, 29, -15, ink, a.ip.String())
+	button(96, 90, 148, 60, a.address)
+	c.t(250, 94, 90, 23, 14, sub, "连接端口")
+	c.arrow(314, 103)
+	c.t(250, 117, 90, 29, -15, ink, fmt.Sprint(a.profile.Port))
+	button(245, 90, 92, 60, a.port)
+	c.t(346, 94, 65, 23, 14, sub, "用户名")
+	c.t(346, 117, 65, 29, -15, ink, "agent")
+	c.t(410, 94, 84, 23, 14, sub, a.passwordLabel())
+	c.arrow(473, 103)
+	button(404, 89, 86, 28, a.selectPassword)
 	password := "••••••••"
 	eye := "显示"
 	if a.visible {
 		password = a.profile.Password()
 		eye = "隐藏"
 	}
-	c.t(466, 117, 207, 29, 13, ink, password)
-	c.t(575, 94, 52, 23, 13, blue, eye)
-	button(567, 90, 64, 27, func() { a.visible = !a.visible })
-	button(455, 118, 210, 30, a.selectPassword)
-	c.mid(671, 99, 54, 46, 14, blue, "预览")
-	button(670, 96, 56, 52, func() { alert(a.connection(true), 64) })
-	c.round(734, 101, 159, 42, 8, blue, blue)
-	c.round(751, 115, 10, 12, 2, blue, white)
-	c.round(755, 119, 10, 12, 2, blue, white)
-	c.mid(770, 101, 115, 42, -14, white, "一键复制给助手")
-	button(734, 101, 159, 42, a.copy)
+	c.t(410, 117, 196, 29, 13, ink, password)
+	c.mid(493, 94, 48, 23, 13, blue, eye)
+	button(492, 90, 50, 27, func() { a.visible = !a.visible })
+	button(404, 118, 201, 30, a.selectPassword)
+	c.mid(548, 94, 48, 23, 13, blue, "预览")
+	button(546, 90, 52, 27, a.previewConnection)
+	c.copyButton(612, 102, "仅本次复制", useOnce)
+	c.copyButton(724, 170, "复制并记住到当前项目", rememberProject)
+	hint, col := "配对仅在当前项目生效，其他项目不可用", sub
+	if !a.profile.Fixed {
+		hint = "仅当前项目 · 配对将切换固定密码并断开旧连接"
+	}
+	switch a.copied {
+	case useOnce:
+		hint, col = "已复制到剪贴板 · 仅本次使用，不保存", green
+	case rememberProject:
+		hint, col = "仅当前项目可用，其他项目不可用", green
+	}
+	c.mid(605, 133, 296, 27, 13, col, hint)
 }
 func (c canvas) folders() {
 	enabled := []string{}
@@ -407,6 +434,18 @@ func (c canvas) draw() {
 	gd("SetBkMode", c.dc, 1)
 	c.fill(0, 0, width, heightNow(), bg)
 	c.header()
+	if a.hotkeys.open {
+		c.hotkeySettings()
+	} else {
+		c.mainPanel()
+	}
+	if a.focus >= 0 && a.focus < len(a.hits) {
+		b := a.hits[a.focus]
+		r := box(b.x, b.y, b.w, b.h)
+		ui("DrawFocusRect", c.dc, uintptr(unsafe.Pointer(&r)))
+	}
+}
+func (c canvas) mainPanel() {
 	c.connect()
 	c.folders()
 	c.modes()
@@ -426,11 +465,6 @@ func (c canvas) draw() {
 		c.stroke(25, 552, 29, 547, 1, green)
 		c.t(40, 532, 506, 36, 14, sub, hint)
 		c.t(658, 532, 251, 36, 13, sub, "仅限受信内网，复制内容包含密码。")
-	}
-	if a.focus >= 0 && a.focus < len(a.hits) {
-		b := a.hits[a.focus]
-		r := box(b.x, b.y, b.w, b.h)
-		ui("DrawFocusRect", c.dc, uintptr(unsafe.Pointer(&r)))
 	}
 }
 func paint() {

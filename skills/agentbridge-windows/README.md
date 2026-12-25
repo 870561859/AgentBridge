@@ -1,6 +1,6 @@
 # agentbridge-windows
 
-**让 Ubuntu 上的 AI 助手按你授予的权限操作 Windows。** 这个 Skill 帮助助手核验电脑身份、查询授权范围，再决定能否读取项目、编辑文件或执行 PowerShell。
+**让 Ubuntu 上的 AI 助手连接 Windows 或 Apple 芯片 Mac。** 两端共用一个 Skill，沿用原安装名。助手先核对电脑身份和权限。工作目录可处理文件，完全控制可按授权在 Windows 执行 PowerShell，在 Mac 执行 zsh。
 
 [Windows 桌面端](https://github.com/870561859/AgentBridge) · [下载 AgentBridge.exe](https://github.com/870561859/AgentBridge/releases) · [Skill 指令](SKILL.md) · [连接协议](references/session.md)
 
@@ -21,6 +21,7 @@
 | 设备 | 需要准备 |
 | --- | --- |
 | Windows 电脑 | 运行 [AgentBridge](https://github.com/870561859/AgentBridge)，选择控制模式并启动服务。桌面端内置 SSH 服务 |
+| Apple 芯片 Mac | 使用项目所有者提供的 macOS 本地预览包。工作目录支持固定密码。完全控制须在 Mac 上确认并使用独立的本次密码，15 分钟后失效 |
 | Ubuntu 助手 | 支持 Skill 的 AI 助手、Python 3、OpenSSH 客户端，以及可安全输入 SSH 密码的终端 |
 
 两台电脑需要在可信内网中互通。连接脚本只使用 Python 标准库和系统 `ssh`，无需安装 pip 包、生成用户密钥或修改 `~/.ssh/config`。
@@ -48,7 +49,9 @@ git clone https://github.com/870561859/agentbridge-windows.git \
 ├── SKILL.md
 ├── agents/openai.yaml
 ├── references/session.md
-└── scripts/connect.py
+└── scripts/
+    ├── connect.py
+    └── project.py
 ```
 
 在 Ubuntu 终端检查安装。以下命令只显示版本和帮助，不会连接 Windows。
@@ -58,6 +61,7 @@ cd "$HOME/.agents/skills/agentbridge-windows"
 python3 --version
 ssh -V
 python3 scripts/connect.py --help
+python3 scripts/project.py --help
 ```
 
 在 Codex 中输入 `$agentbridge-windows`。如果没有出现，重启 Codex 后再检查安装路径。其他助手请使用各自支持的 Skill 目录，并确认能调用本地命令和交互式密码输入。
@@ -65,7 +69,7 @@ python3 scripts/connect.py --help
 ## 首次连接
 
 1. 在 Windows 打开 AgentBridge，保持「工作目录模式」。添加一个项目，先选只读，再点「启动服务」。
-2. 点「预览」核对电脑地址、端口和主机指纹。点「一键复制给助手」会复制**含真实密码**的连接资料，只通过可信的私密渠道交付。
+2. 点「预览」核对电脑地址、端口和主机指纹。点「仅本次复制」会复制**含真实密码**的连接资料，只通过可信的私密渠道交付。
 3. 给助手发送本页开头的只读检查请求。首次连接时，请将助手核验的指纹与 Windows 窗口里的值对照。
 4. 核对返回的目录和权限。要改文件，在 Windows 端单独把目标目录改为读写。切换权限后，助手应重新请求 `status`。
 
@@ -98,8 +102,24 @@ python3 scripts/connect.py "$IP" "${PORT:-2222}" "$KEY" "$FP" status
 | 返回内容 | 含义 |
 | --- | --- |
 | `Mode = workspace` | 可在 `Folders` 列出的目录内操作。`ID` 标识目录，`Writable` 表示能否写入 |
-| `Mode = full` | 可使用 `powershell`。此时 `Folders` 为空属于正常情况 |
+| `Mode = full` | 以 `Commands` 为准，Windows 提供 `powershell`，Mac 提供 `zsh`。此时 `Folders` 为空属于正常情况 |
 | `Commands` | 服务端支持的请求类型，具体写权限仍取决于每个目录 |
+
+## 同一个项目，下次直接用
+
+在助手中打开目标项目，通过可信私密会话交付连接卡片。复制和发送都不会直接写入项目，需等助手完成配对。
+
+| 目的 | 如何操作 |
+| --- | --- |
+| 仅本次使用 | Windows 点「仅本次复制」。Mac 直接复制后附上本次任务。即使当前是固定密码也不会更新配对 |
+| 记住 Windows | 直接点「复制并记住到当前项目」。临时密码会切换成固定密码并断开旧连接，已有固定密码直接沿用 |
+| 记住 Mac | Mac 选择工作目录和固定密码，复制卡片并附上「请把这台 Mac 记为当前项目的本地开发机」。完全控制的本次密码不能保存 |
+
+**项目级配对仅当前项目可用，其他项目必须单独配对。** 两个按钮写入剪贴板成功后会显示绿色「复制成功」5 秒。首次配对只在目标电脑上查询权限。助手确认成功后，在同一项目的新会话中可以直接说「看看本地开发机开放了哪些目录」。每个项目配对一台本地开发机。要删除配对，说「解除本项目的本地开发机配对」即可。
+
+配对需要 Ubuntu 上可用的 `/usr/bin/systemd-creds --user --with-key=host`、支持 `SSH_ASKPASS_REQUIRE=force` 的 OpenSSH 和首次配对时的隐藏输入终端。配对失败时不会退回明文。临时密码不使用此功能。
+
+本机密文位于 `~/.local/share/agentbridge/projects/`。项目根目录的 `AGENTS.md` 记录内网地址、端口、用户名、主机指纹和使用说明，公开仓库提交前请检查这些信息。在当前项目根目录执行配对命令，脚本会核对工作目录。项目按真实路径和目录身份区分。复制 AGENTS.md 不会带走本机凭证。固定密码本身可用于直接登录，切勿把卡片发往其他项目。移动项目、更换账号或重置密码后请重新配对。共享同一 Ubuntu 帐户的程序也可能使用该帐户的凭据，多租户应使用独立系统帐户。
 
 ## 常见问题
 

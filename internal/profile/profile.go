@@ -23,12 +23,19 @@ type Folder struct {
 	Writable bool
 }
 
+type ServiceHotkeys struct {
+	Start  string
+	Stop   string
+	Toggle string
+}
+
 type Settings struct {
 	Address           string
 	Port              int
 	Fixed             bool
 	Folders           []Folder
 	TrayNotifications bool
+	ServiceHotkeys    ServiceHotkeys
 }
 
 type vault struct {

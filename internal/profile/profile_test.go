@@ -145,3 +145,41 @@ func TestCustomPassword(t *testing.T) {
 		t.Fatal("custom password was not saved", err)
 	}
 }
+
+func TestServiceHotkeysPersist(t *testing.T) {
+	home := t.TempDir()
+	load := func() *Profile {
+		t.Helper()
+		p, err := Load(home, testProtector{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	if load().ServiceHotkeys != (ServiceHotkeys{}) {
+		t.Fatal("new profile registered shortcuts")
+	}
+	legacy := []byte(`{"Port":22222,"Fixed":true,"TrayNotifications":false}`)
+	if err := os.WriteFile(filepath.Join(home, "settings.json"), legacy, 0600); err != nil {
+		t.Fatal(err)
+	}
+	p := load()
+	if p.ServiceHotkeys != (ServiceHotkeys{}) {
+		t.Fatal("old profile should not claim global shortcuts")
+	}
+	password := p.Password()
+	for _, keys := range []ServiceHotkeys{
+		{Start: "Ctrl+Alt+S", Stop: "Ctrl+Alt+X", Toggle: "Ctrl+Shift+F9"},
+		{Stop: "Alt+F8"}, {},
+	} {
+		s := p.Copy()
+		s.ServiceHotkeys = keys
+		if err := p.Save(s); err != nil {
+			t.Fatal(err)
+		}
+		p = load()
+		if p.ServiceHotkeys != keys || p.Port != 22222 || p.TrayNotifications || p.Password() != password {
+			t.Fatal("shortcut change lost or modified unrelated settings")
+		}
+	}
+}

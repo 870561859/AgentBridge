@@ -52,9 +52,25 @@ func TestPanelScaling(t *testing.T) {
 			defer gd("SelectObject", dc, old)
 			c := canvas{dc: dc, fonts: map[int]uintptr{}}
 			c.draw()
-			for _, font := range c.fonts {
-				gd("DeleteObject", font)
+			for _, pos := range []struct{ x, y int }{{572, 105}, {660, 112}, {810, 112}} {
+				n := 0
+				for _, b := range a.hits {
+					if b.contains(px(pos.x)*96/dpi, px(pos.y)*96/dpi) {
+						n++
+						if pos.x == 660 && b.contains(810, 112) {
+							t.Error("single-use and project copy buttons overlap")
+						}
+					}
+				}
+				if n != 1 {
+					t.Errorf("expected one copy or preview button at %d, got %d", pos.x, n)
+				}
 			}
+			defer func() {
+				for _, font := range c.fonts {
+					gd("DeleteObject", font)
+				}
+			}()
 			gd("GdiFlush")
 			pixels := unsafe.Slice((*uint32)(bits), w*h)
 			// Each switch has a distinct hit target and the expected on/off color.
@@ -69,12 +85,16 @@ func TestPanelScaling(t *testing.T) {
 					t.Errorf("incorrect switch at %d", check.x)
 				}
 			}
-			if dir := os.Getenv("AGENTBRIDGE_TEST_PREVIEW"); dir != "" {
+			save := func(name string) {
+				dir := os.Getenv("AGENTBRIDGE_TEST_PREVIEW")
+				if dir == "" {
+					return
+				}
 				img := image.NewRGBA(image.Rect(0, 0, w, h))
 				for i, v := range pixels {
 					img.SetRGBA(i%w, i/w, imgcolor.RGBA{R: uint8(v >> 16), G: uint8(v >> 8), B: uint8(v), A: 255})
 				}
-				file, err := os.CreateTemp(dir, fmt.Sprintf("panel-%d-*.png", dpi))
+				file, err := os.CreateTemp(dir, fmt.Sprintf("%s-%d-*.png", name, dpi))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -83,6 +103,55 @@ func TestPanelScaling(t *testing.T) {
 					t.Fatal(err)
 				}
 				t.Log(filepath.Base(file.Name()))
+			}
+			save("panel")
+			for _, test := range []struct {
+				mode        copyMode
+				name        string
+				fixed       bool
+				left, right int
+			}{
+				{useOnce, "once", false, green, blue},
+				{rememberProject, "paired", true, tint, green},
+				{noCopy, "temporary", false, tint, blue},
+			} {
+				a.copied, a.profile.Fixed = test.mode, test.fixed
+				a.notice = test.mode.confirmation()
+				c.draw()
+				gd("GdiFlush")
+				for x, want := range map[int]int{625: test.left, 737: test.right} {
+					if int(pixels[px(99)*w+px(x)]&0xffffff) != want {
+						t.Errorf("%s: wrong button color at %d", test.name, x)
+					}
+				}
+				if dpi == 120 || test.mode == rememberProject {
+					save(test.name)
+				}
+			}
+			a.profile.Fixed = true
+			a.hotkeys.open = true
+			a.hotkeys.active[0] = parseHotkey("Ctrl+Alt+S")
+			a.hotkeys.active[1] = parseHotkey("Ctrl+Alt+X")
+			a.profile.ServiceHotkeys = profile.ServiceHotkeys{Start: "Ctrl+Alt+S", Stop: "Ctrl+Alt+X"}
+			c.draw()
+			gd("GdiFlush")
+			for _, y := range []int{220, 303, 386, 485} {
+				x := 550
+				if y == 485 {
+					x = 755
+				}
+				n := 0
+				for _, b := range a.hits {
+					if b.contains(px(x)*96/dpi, px(y)*96/dpi) {
+						n++
+					}
+				}
+				if n != 1 {
+					t.Errorf("expected one hotkey settings target at %d,%d", x, y)
+				}
+			}
+			if dpi == 120 {
+				save("hotkeys")
 			}
 		})
 	}

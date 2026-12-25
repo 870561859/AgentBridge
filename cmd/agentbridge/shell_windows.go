@@ -208,21 +208,24 @@ func (a *app) more() {
 	if a.profile.TrayNotifications {
 		notificationLabel = "关闭托盘通知"
 	}
-	items := []string{"打开主窗口", label, notificationLabel}
+	items := []string{"打开主窗口", label, "服务快捷键…", notificationLabel}
 	if a.server == nil && a.check == nil {
 		items = append(items, "撤销防火墙放行…")
 	}
 	items = append(items, "退出程序并停止服务")
 	switch menu(items...) {
 	case 0:
+		a.closeHotkeySettings()
 		a.show()
 	case 1:
 		a.toggle()
 	case 2:
+		a.openHotkeySettings()
+	case 3:
 		a.toggleTrayNotifications()
 	case len(items) - 1:
 		ui("DestroyWindow", a.hwnd)
-	case 3:
+	case 4:
 		a.removeFirewallRules()
 	}
 }
