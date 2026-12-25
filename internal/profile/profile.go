@@ -30,6 +30,7 @@ type ServiceHotkeys struct {
 }
 
 type Settings struct {
+	FullControl       bool // Absent in older profiles. The service always starts stopped.
 	Address           string
 	Port              int
 	Fixed             bool

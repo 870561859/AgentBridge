@@ -171,12 +171,7 @@ func (a *app) serviceHotkey(id, event uintptr) {
 		}
 		running := a.server != nil || a.check != nil
 		if action == toggleService || (action == startService && !running) || (action == stopService && running) {
-			if a.server != nil {
-				a.stopListener()
-				a.info("服务已停止，连接已断开。下次启动沿用当前控制模式。")
-			} else {
-				a.toggle() // Start service or cancel a pending firewall check.
-			}
+			a.toggle()
 		}
 		return
 	}

@@ -208,3 +208,37 @@ func TestSkippedUpdatePersists(t *testing.T) {
 		t.Fatal("reload lost skip or changed existing preferences", err)
 	}
 }
+
+func TestControlModePersistence(t *testing.T) {
+	dir := t.TempDir()
+	load := func() *Profile {
+		t.Helper()
+		p, err := Load(dir, testProtector{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	if load().FullControl {
+		t.Fatal("new profile granted full control")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"Port":2222,"Fixed":true,"SFTP":false}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p := load()
+	if p.FullControl {
+		t.Fatal("legacy profile granted full control")
+	}
+	password := p.Password()
+	for _, full := range []bool{true, false} {
+		cfg := p.Copy()
+		cfg.FullControl = full
+		if err := p.Save(cfg); err != nil {
+			t.Fatal(err)
+		}
+		p = load()
+		if p.FullControl != full || p.Password() != password || p.SFTP {
+			t.Fatal("preferences changed unexpectedly")
+		}
+	}
+}

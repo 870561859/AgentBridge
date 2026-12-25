@@ -104,7 +104,7 @@ func TestServiceHotkeys(t *testing.T) {
 		t.Fatal("starting from tray should keep only the update header")
 	}
 	running := a.server
-	if running == nil || !a.inTray || a.full {
+	if running == nil || !a.inTray || a.profile.FullControl {
 		t.Fatal("start shortcut failed in tray")
 	}
 	press(keys[0])
@@ -130,7 +130,15 @@ func TestServiceHotkeys(t *testing.T) {
 	}
 	// Exercise both the dedicated pair and the toggle after the user selected
 	// full control. Check the actual SSH permissions, not just the UI flag.
-	a.full = true
+	a.control(true, func(string) bool { return false })
+	if a.profile.FullControl || load().FullControl {
+		t.Fatal("cancelled full control persisted")
+	}
+	a.control(true, func(string) bool { return true })
+	if !load().FullControl || a.server != nil {
+		t.Fatal("selection not saved or service started")
+	}
+	a.profile = load()
 	a.updates.dialog = true
 	press(busy)
 	if a.updates.dialog || a.updates.label() == "" {
@@ -139,25 +147,35 @@ func TestServiceHotkeys(t *testing.T) {
 	checkServiceMode(t, "full")
 	press(keys[1])
 	press(keys[1])
-	if a.server != nil || !a.full {
+	if a.server != nil || !a.profile.FullControl {
 		t.Fatal("stop hotkey cleared the selected control mode")
 	}
 	press(busy)
 	checkServiceMode(t, "full")
 	press(keys[2])
-	if a.server != nil || !a.full {
+	if a.server != nil || !a.profile.FullControl {
 		t.Fatal("toggle hotkey cleared the selected control mode")
 	}
 	press(keys[2])
 	checkServiceMode(t, "full")
-	a.toggle() // Stopping from the window still revokes full control.
-	if a.server != nil || a.full {
-		t.Fatal("explicit stop did not reset mode")
+	a.toggle() // A manual stop also keeps the selected mode.
+	if a.server != nil || !load().FullControl {
+		t.Fatal("explicit stop lost saved mode")
 	}
+	a.profile = load()
+	press(keys[2])
+	checkServiceMode(t, "full")
+	a.control(false, func(string) bool { t.Fatal("workspace must not require confirmation"); return false })
+	if load().FullControl {
+		t.Fatal("workspace not persisted")
+	}
+	checkServiceMode(t, "workspace")
+	a.toggle()
+	a.profile = load()
 	press(keys[2])
 	checkServiceMode(t, "workspace")
 	press(keys[1])
-	if a.server != nil || a.full {
+	if a.server != nil || a.profile.FullControl {
 		t.Fatal("hotkey changed workspace mode")
 	}
 	if err := a.setHotkey(startService, hotkey{}); err != nil {

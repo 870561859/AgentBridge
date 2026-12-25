@@ -80,30 +80,30 @@ type windowClass struct {
 	Menu, Class                   *uint16
 }
 type app struct {
-	hwnd, icon, taskbar               uintptr
-	scale                             int
-	profile                           *profile.Profile
-	server                            *bridge.Server
-	log                               bridge.Log
-	ip                                netip.Addr
-	home, exe                         string
-	full, visible, logging, trayReady bool
-	inTray, balloon                   bool
-	generation                        uintptr
-	indicator                         trayState
-	trayIcons                         [trayImageCount]uintptr
-	frame                             trayImage
-	check                             *firewallCheck
-	checked                           netip.AddrPort
-	first, logOffset                  int
-	hits                              []hit
-	focus                             int
-	notice                            string
-	copied                            copyMode
-	hotkeys                           hotkeyState
-	instance                          windows.Handle
-	updates                           updateState
-	installed                         chan installResult
+	hwnd, icon, taskbar         uintptr
+	scale                       int
+	profile                     *profile.Profile
+	server                      *bridge.Server
+	log                         bridge.Log
+	ip                          netip.Addr
+	home, exe                   string
+	visible, logging, trayReady bool
+	inTray, balloon             bool
+	generation                  uintptr
+	indicator                   trayState
+	trayIcons                   [trayImageCount]uintptr
+	frame                       trayImage
+	check                       *firewallCheck
+	checked                     netip.AddrPort
+	first, logOffset            int
+	hits                        []hit
+	focus                       int
+	notice                      string
+	copied                      copyMode
+	hotkeys                     hotkeyState
+	instance                    windows.Handle
+	updates                     updateState
+	installed                   chan installResult
 }
 
 var a app
@@ -167,7 +167,7 @@ func (a *app) start() {
 }
 func (a *app) listen(addr netip.AddrPort) {
 	opt := bridge.Options{Address: addr, Password: a.profile.Password(), Host: a.profile.Signer, Folders: a.profile.Copy().Folders, Protected: []string{a.home, a.exe}, Log: &a.log, DisableSFTP: !a.profile.SFTP}
-	if a.full {
+	if a.profile.FullControl {
 		opt.Run = bridge.PowerShell
 	}
 	a.generation++
@@ -178,7 +178,6 @@ func (a *app) listen(addr netip.AddrPort) {
 	}
 	srv, err := bridge.Start(opt)
 	if err != nil {
-		a.full = false
 		report(fmt.Errorf("启动失败，请检查地址、端口和授权目录。\n%w", err))
 	} else {
 		a.server = srv
@@ -193,14 +192,9 @@ func (a *app) listen(addr netip.AddrPort) {
 	a.tray(1)
 	invalidate()
 }
-func (a *app) stop() {
-	a.full = false
-	a.stopListener()
-}
 
-// A service hotkey stops all sessions but keeps the user's mode selection
-// for this process. Explicit stops and shutdown use stop to revoke it.
-func (a *app) stopListener() {
+// Closing sessions must never change the user's saved mode.
+func (a *app) stop() {
 	a.clearCopyFeedback()
 	a.cancelCheck()
 	if a.server != nil {
@@ -227,17 +221,16 @@ func (a *app) toggle() {
 		a.start()
 	} else {
 		a.stop()
-		a.info("服务已停止，旧连接已断开，已恢复工作目录模式。")
+		a.info("服务已停止，连接已断开。下次启动沿用当前控制模式。")
 	}
 }
 func (a *app) change(fn func() error) bool {
-	running, full := a.server != nil || (a.check != nil && !a.check.remove), a.full
+	running := a.server != nil || (a.check != nil && !a.check.remove)
 	a.stop()
 	if e := fn(); e != nil {
 		report(e)
 		return false
 	}
-	a.full = full
 	if running {
 		a.start()
 	}
@@ -250,21 +243,16 @@ func (a *app) edit(fn func(*profile.Settings)) bool {
 	fn(&s)
 	return a.change(func() error { return a.profile.Save(s) })
 }
-func (a *app) control(full bool) {
-	if full == a.full {
+func (a *app) control(full bool, approve func(string) bool) {
+	if full == a.profile.FullControl {
 		return
 	}
-	if full && !confirm("启用完全控制？\n\n知道当前密码的内网助手可使用此 Windows 帐户运行任意 PowerShell 命令，访问目录外的数据。命令不会逐条确认。启用 SFTP 时还可读写当前帐户有权访问的本地磁盘文件。仅在信任对方时开启。\n\n切换会断开现有连接。") {
+	if full && !approve("启用并记住完全控制？\n\n知道当前密码的内网助手可使用此 Windows 帐户执行任意 PowerShell 命令，不逐条确认。启用 SFTP 时还可读写当前帐户有权访问的本地磁盘文件。\n\n切换会断开现有连接。停服、退出和更新后仍保留完全控制，再次启动服务时不再询问。要取消，请切回工作目录模式。") {
 		return
 	}
-	running := a.server != nil || (a.check != nil && !a.check.remove)
-	a.stop()
-	a.full = full
-	if running {
-		a.start()
+	if a.edit(func(s *profile.Settings) { s.FullControl = full }) {
+		a.tray(1)
 	}
-	a.tray(1)
-	invalidate()
 }
 
 func (a *app) address() {

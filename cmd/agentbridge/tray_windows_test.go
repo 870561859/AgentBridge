@@ -74,7 +74,7 @@ func TestWindowsTray(t *testing.T) {
 	}
 
 	testApp.inTray = true
-	testApp.full = true
+	testApp.profile.FullControl = true
 	testApp.updateIndicator(bridge.Connected)
 	login := sent[len(sent)-1]
 	if login.Flags != nifInfo|nifRealtime || windows.UTF16ToString(login.Title[:]) != "助手已连接" || windows.UTF16ToString(login.Info[:]) != "当前已开启完全控制。" {
@@ -105,7 +105,7 @@ func TestWindowsTray(t *testing.T) {
 		if err := testApp.setTrayNotifications(enabled); err != nil {
 			t.Fatal(err)
 		}
-		if testApp.canNotify() != enabled || testApp.server != srv || !testApp.full || !testApp.logging || testApp.profile.Password() != password {
+		if testApp.canNotify() != enabled || testApp.server != srv || !testApp.profile.FullControl || !testApp.logging || testApp.profile.Password() != password {
 			t.Fatal("notification preference affected unrelated state")
 		}
 	}

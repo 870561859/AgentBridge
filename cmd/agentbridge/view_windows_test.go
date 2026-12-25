@@ -29,9 +29,9 @@ func TestPanelScaling(t *testing.T) {
 	defer func() { a = app{} }()
 	for _, dpi := range []int{96, 120, 144} {
 		t.Run(fmt.Sprintf("%d", dpi), func(t *testing.T) {
-			a = app{scale: dpi, focus: -1, full: true, server: &bridge.Server{}, ip: netip.MustParseAddr("192.0.2.18")}
+			a = app{scale: dpi, focus: -1, server: &bridge.Server{}, ip: netip.MustParseAddr("192.0.2.18")}
 			a.profile = &profile.Profile{Settings: profile.Settings{
-				Port: 2222, Fixed: true, TrayNotifications: true, SFTP: true,
+				FullControl: true, Port: 2222, Fixed: true, TrayNotifications: true, SFTP: true,
 				Folders: []profile.Folder{
 					{Path: `D:\Code\后台服务`, Enabled: true, Writable: true},
 					{Path: `D:\Code\frontend`, Enabled: true, Writable: false},
@@ -106,7 +106,7 @@ func TestPanelScaling(t *testing.T) {
 				t.Log(filepath.Base(file.Name()))
 			}
 			save("panel")
-			a.updates.available.Tag = "v1.1.2"
+			a.updates.available.Tag = "v1.1.3"
 			c.draw()
 			gd("GdiFlush")
 			matches := 0
@@ -121,10 +121,10 @@ func TestPanelScaling(t *testing.T) {
 			if dpi == 120 {
 				save("update")
 			}
-			a.updates.available = update.Release{Tag: "v1.1.2", Size: 8 << 20, Signed: true,
+			a.updates.available = update.Release{Tag: "v1.1.3", Size: 8 << 20, Signed: true,
 				Notes: [2]string{"改进文件传输时的进度显示", "优化高分辨率屏幕上的文字显示"}}
 			server := a.server
-			a.server, a.full, a.updates.dialog = nil, false, true
+			a.server, a.profile.FullControl, a.updates.dialog = nil, false, true
 			c.draw()
 			gd("GdiFlush")
 			if len(a.hits) != 4 {
@@ -145,7 +145,7 @@ func TestPanelScaling(t *testing.T) {
 				}
 			}
 			save("reminder")
-			a.server, a.full = server, true
+			a.server, a.profile.FullControl = server, true
 			c.draw()
 			if len(a.hits) != 3 {
 				t.Fatal("update enabled while running")
