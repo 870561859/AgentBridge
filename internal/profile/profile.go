@@ -35,6 +35,7 @@ type Settings struct {
 	Fixed             bool
 	Folders           []Folder
 	TrayNotifications bool
+	SFTP              bool
 	ServiceHotkeys    ServiceHotkeys
 }
 
@@ -66,8 +67,8 @@ func Load(home string, p Protector) (*Profile, error) {
 	if err := os.MkdirAll(home, 0700); err != nil {
 		return nil, err
 	}
-	// Unmarshal into defaults so older settings keep the original tray behavior.
-	defaults := Settings{Port: 2222, TrayNotifications: true}
+	// Unmarshal into defaults so new preferences also work when upgrading.
+	defaults := Settings{Port: 2222, TrayNotifications: true, SFTP: true}
 	v := &Profile{home: home, protector: p, temporary: password(), Settings: defaults}
 	data, err := os.ReadFile(filepath.Join(home, "settings.json"))
 	fresh := errors.Is(err, os.ErrNotExist)

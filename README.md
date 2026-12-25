@@ -1,14 +1,20 @@
 # AgentBridge · 远程开发助手
 
-**代码在 Windows，AI 助手跑在 Ubuntu？** 在 Windows 上选好项目，助手就能通过内网 SSH 按授权读写文件。需要运行测试或排查系统故障时，你也可以临时开启 PowerShell 权限。
+**代码在 Windows，AI 助手跑在 Ubuntu？** 在 Windows 上选好项目，助手就能通过内网 SSH 操作项目，用 SFTP 传输大文件。需要运行测试或排查系统故障时，你也可以临时开启 PowerShell 权限。
 
 AgentBridge 使用 Go 和原生 Win32 开发，单个 EXE 即可运行。无需在 Windows 安装 SSH 服务，也不会注册开机自启。
 
-[下载 Windows 版](https://github.com/870561859/AgentBridge/releases) · [安装助手端 Skill](https://github.com/870561859/agentbridge-windows) · [使用说明](docs/使用说明.md) · [从源码构建](docs/开发指南.md)
+[下载 Windows 版](https://github.com/870561859/AgentBridge/releases) · [Skills 仓库 · AI 助手端](https://github.com/870561859/agentbridge-windows) · [使用说明](docs/使用说明.md) · [从源码构建](docs/开发指南.md)
 
 ![AgentBridge 的 Windows 主窗口，左侧为授权目录，右侧为控制模式、托盘通知和操作日志](docs/agentbridge.png)
 
 图中为模拟数据，展示了完全控制下的窗口。首次启动默认使用**工作目录模式**，托盘通知开启，服务和操作日志关闭。
+
+## AI 助手端 Skills
+
+[agentbridge-windows](https://github.com/870561859/agentbridge-windows) 是 AgentBridge 的 **Skills 仓库**。将它安装在运行 AI 助手的 Ubuntu 电脑上，让助手核验主机身份、检查权限，并根据任务选择 SSH 命令或 SFTP 文件传输。Windows 电脑运行上面的桌面程序即可。
+
+[查看 Skills 安装说明](https://github.com/870561859/agentbridge-windows#安装-skill) · [下载 v1.1.0 Skills 压缩包](https://github.com/870561859/agentbridge-windows/releases/download/v1.1.0/agentbridge-windows-1.1.0.zip)
 
 ## 第一次使用
 
@@ -24,6 +30,17 @@ AgentBridge 使用 Go 和原生 Win32 开发，单个 EXE 即可运行。无需�
 > 使用 `$agentbridge-windows`，先核对主机指纹和当前权限。只读查看 demo 项目的 README 和顶层目录，告诉我项目如何启动。不要运行项目，也不要修改文件。
 
 如果助手能给出项目入口和依据的文件路径，第一次协作就完成了。点「停止服务」断开所有连接。**关闭窗口只会收进托盘，服务会继续运行。**
+
+## 用 SFTP 传文件
+
+Windows 版从 1.1.0 起内置 SFTP。启动服务后，文件客户端选择 **SFTP**，填入窗口中的地址、端口、用户名 `agent` 和当前密码。首次连接时请核对主机指纹。SSH 和 SFTP 共用一个端口，默认是 `2222`。
+
+| 当前模式 | 在 SFTP 的 `/` 下可以看到什么 |
+| --- | --- |
+| 工作目录 | 已开启的目录，如 `/demo`。只读目录可浏览和下载，读写目录还可上传、移动、重命名和删除 |
+| 完全控制 | 当前 Windows 帐户可打开的本地磁盘，如 `/C`、`/D`。原来的目录限制暂停 |
+
+SFTP 默认开启。右上角「…」和托盘右键菜单都可以单独关闭它，重启后保留选择。关闭会断开传输，SSH 命令仍可使用。详见[文件传输说明](docs/使用说明.md#sftp-文件传输)。
 
 ## 该选哪种权限
 
@@ -68,7 +85,7 @@ AgentBridge 使用 Go 和原生 Win32 开发，单个 EXE 即可运行。无需�
 
 ## 下载与开发
 
-当前文档对应 **1.0.0**，面向 Windows x64。使用 rc.4 时，在主窗口「…」或托盘右键菜单点击「检查更新」，等助手完成操作后停止服务，再确认安装。首次使用或从 rc.3 及更早版本升级，请在[发布页](https://github.com/870561859/AgentBridge/releases)选择对应版本的 EXE 或绿色包，核对 `SHA256SUMS.txt` 后运行。也可按[开发指南](docs/开发指南.md)从源码构建。详见[检查更新](docs/使用说明.md#检查更新)。
+当前文档对应 **1.1.0**，面向 Windows x64。使用 rc.4 及之后版本时，在主窗口「…」或托盘右键菜单点击「检查更新」，等助手完成操作后停止服务，再确认安装。首次使用或从 rc.3 及更早版本升级，请在[发布页](https://github.com/870561859/AgentBridge/releases)选择对应版本的 EXE 或绿色包，核对 `SHA256SUMS.txt` 后运行。也可按[开发指南](docs/开发指南.md)从源码构建。详见[检查更新](docs/使用说明.md#检查更新)。
 
 - [完整使用说明](docs/使用说明.md) · 密码、配置位置、操作日志、文件限制和排障
 - [助手端指南](skills/agentbridge-windows/README.md) · 安装 Skill、验证连接和任务示例

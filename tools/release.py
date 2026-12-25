@@ -89,6 +89,9 @@ def build(dest, sign_update=False):
                 shutil.copyfile(license_file, portable / f"LICENSE-x-{module}.txt")
             elif module in ("crypto", "sys"):
                 raise ValueError(f"Missing license for golang.org/x/{module}")
+        for module in ("github.com/pkg/sftp", "github.com/kr/fs"):
+            target = portable / ("LICENSE-" + module.split("/", 1)[1].replace("/", "-") + ".txt")
+            shutil.copyfile(src / "vendor" / module / "LICENSE", target)
         go_root = subprocess.check_output(["go", "env", "GOROOT"], cwd=ROOT, text=True).strip()
         shutil.copyfile(Path(go_root) / "LICENSE", portable / "LICENSE-Go.txt")
         third_party = dest / "THIRD-PARTY-NOTICES.txt"

@@ -84,7 +84,7 @@ func lifecycle(t *testing.T, p Protector) {
 }
 func TestLifecycle(t *testing.T) { lifecycle(t, testProtector{}) }
 
-func TestTrayNotificationsPersist(t *testing.T) {
+func TestTrayNotificationsAndSFTPPersist(t *testing.T) {
 	home := t.TempDir()
 	load := func() *Profile {
 		t.Helper()
@@ -95,7 +95,7 @@ func TestTrayNotificationsPersist(t *testing.T) {
 		return v
 	}
 	v := load()
-	if !v.TrayNotifications || !load().TrayNotifications {
+	if !v.SFTP || !v.TrayNotifications || !load().TrayNotifications {
 		t.Fatal("new profiles must enable tray notifications")
 	}
 	// Existing installations have no TrayNotifications field.
@@ -104,18 +104,19 @@ func TestTrayNotificationsPersist(t *testing.T) {
 		t.Fatal(err)
 	}
 	v = load()
-	if !v.TrayNotifications {
+	if !v.TrayNotifications || !v.SFTP {
 		t.Fatal("upgrading should preserve enabled notifications")
 	}
 	password := v.Password()
 	for _, enabled := range []bool{false, true} {
 		s := v.Copy()
+		s.SFTP = enabled
 		s.TrayNotifications = enabled
 		if err := v.Save(s); err != nil {
 			t.Fatal(err)
 		}
 		v = load()
-		if v.TrayNotifications != enabled || v.Port != 22222 || !v.Fixed || v.Address != "127.0.0.1" || v.Password() != password {
+		if v.SFTP != enabled || v.TrayNotifications != enabled || v.Port != 22222 || !v.Fixed || v.Address != "127.0.0.1" || v.Password() != password {
 			t.Fatalf("incorrect settings after restart with notifications=%v", enabled)
 		}
 	}

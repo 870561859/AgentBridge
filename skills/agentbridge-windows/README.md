@@ -1,8 +1,10 @@
-# agentbridge-windows
+# AgentBridge Skills · agentbridge-windows
+
+这是 [AgentBridge 的 AI 助手端 Skills 仓库](https://github.com/870561859/agentbridge-windows)。在运行 AI 助手的 Ubuntu 电脑上安装。使用 Windows 桌面程序的用户请前往 [AgentBridge 主仓库](https://github.com/870561859/AgentBridge)。
 
 **让 Ubuntu 上的 AI 助手连接 Windows 或 Apple 芯片 Mac。** 两端共用一个 Skill，沿用原安装名。助手先核对电脑身份和权限。工作目录可处理文件，完全控制可按授权在 Windows 执行 PowerShell，在 Mac 执行 zsh。
 
-[Windows 桌面端](https://github.com/870561859/AgentBridge) · [下载 AgentBridge.exe](https://github.com/870561859/AgentBridge/releases) · [Skill 指令](SKILL.md) · [连接协议](references/session.md)
+[下载 Skills v1.1.0](https://github.com/870561859/agentbridge-windows/releases/download/v1.1.0/agentbridge-windows-1.1.0.zip) · [安装 Skills](#安装-skill) · [下载 AgentBridge.exe](https://github.com/870561859/AgentBridge/releases) · [Skill 指令](SKILL.md) · [连接协议](references/session.md)
 
 ## 用一句话开始
 
@@ -24,7 +26,15 @@
 | Apple 芯片 Mac | 使用项目所有者提供的 macOS 本地预览包。工作目录支持固定密码。完全控制须在 Mac 上确认并使用独立的本次密码，15 分钟后失效 |
 | Ubuntu 助手 | 支持 Skill 的 AI 助手、Python 3、OpenSSH 客户端，以及可安全输入 SSH 密码的终端 |
 
-两台电脑需要在可信内网中互通。连接脚本只使用 Python 标准库和系统 `ssh`，无需安装 pip 包、生成用户密钥或修改 `~/.ssh/config`。
+两台电脑需要在可信内网中互通。连接脚本只使用 Python 标准库和系统 `ssh`、`sftp`，无需安装 pip 包、生成用户密钥或修改 `~/.ssh/config`。
+
+## Windows 大文件和批量传输
+
+Windows 版 1.1.0 起，桌面端默认启用 SFTP。更新 Skill 后，已配对的项目可沿用原凭证。可以这样告诉助手。
+
+> 通过 SFTP 把当前项目的 build/app.zip 传到本地开发机已开放的 demo 目录。先确认读写权限，遇到同名文件先停下，传完核对大小。
+
+助手先用 `status` 确认支持，再使用同一端口、主机指纹和密码。工作目录模式遵守各目录权限。完全控制模式下从 `/C`、`/D` 等本地磁盘选择目标。旧版 Windows 和 Mac 预览版仍按已有 SSH 权限操作。脚本示例见[文件传输](references/session.md#sftp-文件传输)。
 
 ## 安装 Skill
 
@@ -40,7 +50,7 @@ git clone https://github.com/870561859/agentbridge-windows.git \
 
 **方式二 · 从发行包安装**
 
-从 [AgentBridge 发布页](https://github.com/870561859/AgentBridge/releases) 获取 `agentbridge-windows-版本号.zip`，解压到 `~/.agents/skills/`。如果使用 GitHub 的源码 ZIP，将解压出的 `agentbridge-windows-main` 目录改名为 `agentbridge-windows`。
+从 [Skills 发布页](https://github.com/870561859/agentbridge-windows/releases) 获取 `agentbridge-windows-版本号.zip`，解压到 `~/.agents/skills/`。如果使用 GitHub 的源码 ZIP，将解压出的 `agentbridge-windows-main` 目录改名为 `agentbridge-windows`。
 
 确认下列文件位于对应位置，避免多套一层文件夹。
 

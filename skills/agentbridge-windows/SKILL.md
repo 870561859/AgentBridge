@@ -1,6 +1,6 @@
 ---
 name: agentbridge-windows
-description: 在 Ubuntu 上通过 AgentBridge 连接用户指定的 Windows 电脑或 Apple 芯片 Mac。适用于检查 AgentBridge 内网连接、为当前项目记住或解除本地开发机配对、在授权目录里处理文件，以及按当次授权通过 PowerShell 或 zsh 排障。用户指定远程开发助手、AgentBridge 或本项目已配对的本地开发机时使用。普通本地开发、无关的 SSH 主机和其他服务器运维不触发。
+description: 在 Ubuntu 上通过 AgentBridge 连接用户指定的 Windows 电脑或 Apple 芯片 Mac。适用于检查 AgentBridge 内网连接、为当前项目记住或解除本地开发机配对、在授权目录里处理文件、通过 Windows SFTP 批量传输文件，以及按当次授权通过 PowerShell 或 zsh 排障。用户指定远程开发助手、AgentBridge 或本项目已配对的本地开发机时使用。普通本地开发、无关的 SSH 主机和其他服务器运维不触发。
 ---
 
 # 远程开发助手 · Windows 与 Mac
@@ -34,9 +34,10 @@ python3 "$SKILL/scripts/project.py" --project "$ROOT" status
 
 ## 依实际权限执行任务
 
-首次操作、重新连接、更换模式或发生权限错误后，先核对 `status` 返回的 `Version`、`Mode`、`Commands` 和 `Folders`。每个 SSH 连接只发送一条请求。不能连接时明确说明限制，不能把 Ubuntu 的结果当作远端结果。
+首次操作、重新连接、更换模式或发生权限错误后，先核对 `status` 返回的 `Version`、`Mode`、`Commands` 和 `Folders`。每个 SSH 连接发送一条命令或开启一个 SFTP 会话。不能连接时明确说明限制，不能把 Ubuntu 的结果当作远端结果。
 
 - **工作目录**。两端共用 `list`、`read`、`write`、`mkdir`、`delete`。以目录 ID 区分同名项目，只按启用状态和读写权限操作。写入前核对版本和未提交改动。目录关闭后停止相关操作。此模式不能执行脚本、构建或查询硬件。
+- **Windows 文件传输**。当 `status` 返回 `SFTP: true`，批量或大文件优先使用 [SFTP 操作](references/session.md#sftp-文件传输)。沿用本次连接或项目配对，不另存密码。先核对 `SFTPRoots` 和 `Folders` 或在完全控制下用 `sftp ls /` 确认盘符。对已有小文件做并发安全编辑时优先用原 SSH 的哈希检查。旧版、Mac 预览版或关闭 SFTP 时只使用已声明的命令，禁止为传文件自行提升权限。
 - **Windows 完全控制**。仅在 `Mode=full` 且 `Commands` 包含 `powershell` 时发送 PowerShell 脚本。以当前 Windows 帐户权限运行。查询系统事件时标明来源、时间范围和时区。
 - **Mac 完全控制**。须由 Mac 用户在本机确认，使用独立的「本次密码」和 `connect.py`。仅在 `Mode=full` 且 `Commands` 包含 `zsh` 时发送 zsh 脚本。15 分钟后授权结束。不得把工作目录固定密码当作本次密码，不续期、不保存本次密码。
 - 两端脚本均通过标准输入传入。只在本次任务范围内操作，用户只要求查看就只读。不得自行切换模式、提升权限或执行无关任务。修复前记录原状态，优先选择可恢复的改动，修复后复测。

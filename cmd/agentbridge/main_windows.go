@@ -159,7 +159,7 @@ func (a *app) start() {
 	a.listen(addr)
 }
 func (a *app) listen(addr netip.AddrPort) {
-	opt := bridge.Options{Address: addr, Password: a.profile.Password(), Host: a.profile.Signer, Folders: a.profile.Copy().Folders, Protected: []string{a.home, a.exe}, Log: &a.log}
+	opt := bridge.Options{Address: addr, Password: a.profile.Password(), Host: a.profile.Signer, Folders: a.profile.Copy().Folders, Protected: []string{a.home, a.exe}, Log: &a.log, DisableSFTP: !a.profile.SFTP}
 	if a.full {
 		opt.Run = bridge.PowerShell
 	}
@@ -247,7 +247,7 @@ func (a *app) control(full bool) {
 	if full == a.full {
 		return
 	}
-	if full && !confirm("启用完全控制？\n\n知道当前密码的内网助手可使用此 Windows 帐户运行任意 PowerShell 命令，访问目录外的数据。命令不会逐条确认。仅在信任对方时开启。\n\n切换会断开现有连接。") {
+	if full && !confirm("启用完全控制？\n\n知道当前密码的内网助手可使用此 Windows 帐户运行任意 PowerShell 命令，访问目录外的数据。命令不会逐条确认。启用 SFTP 时还可读写当前帐户有权访问的本地磁盘文件。仅在信任对方时开启。\n\n切换会断开现有连接。") {
 		return
 	}
 	running := a.server != nil || (a.check != nil && !a.check.remove)
@@ -352,6 +352,13 @@ func (a *app) previewConnection() {
 	}
 }
 
+func (a *app) protocols() string {
+	if a.profile.SFTP {
+		return "SSH + SFTP"
+	}
+	return "SSH"
+}
+
 func (a *app) connection(mode copyMode, mask bool) string {
 	label := a.passwordLabel()
 	if mode == rememberProject {
@@ -365,7 +372,10 @@ func (a *app) connection(mode copyMode, mask bool) string {
 		pass = a.profile.Password()
 	}
 	key := a.profile.Signer.PublicKey()
-	card := fmt.Sprintf("AgentBridge / SSH · 内网\r\n地址 %s\r\n端口 %d\r\n用户 agent\r\n%s %s\r\n主机指纹 %s\r\n主机公钥 %s\r\n", a.ip, a.profile.Port, label, pass, ssh.FingerprintSHA256(key), strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))))
+	card := fmt.Sprintf("AgentBridge / %s · 内网\r\n地址 %s\r\n端口 %d\r\n用户 agent\r\n%s %s\r\n主机指纹 %s\r\n主机公钥 %s\r\n", a.protocols(), a.ip, a.profile.Port, label, pass, ssh.FingerprintSHA256(key), strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))))
+	if a.profile.SFTP {
+		card += "SFTP 与 SSH 共用凭证及端口。先用 status 核对权限，SFTP 根目录 / 只列出当前授权目录或完全控制下的本地磁盘。\r\n"
+	}
 	if mode == rememberProject {
 		return fmt.Sprintf("我的本地开发机是这台 Windows 电脑（%s:%d）。请在当前项目里记住它。\r\n【仅限当前项目】这是项目级配对，其他项目不得使用。禁止写入全局配置或跨项目复用。\r\n\r\n", a.ip, a.profile.Port) + card +
 			"\r\n请用 agentbridge-windows 完成本项目配对。先核对主机公钥和指纹，匹配后用密码登录。这次在开发机上只执行 status 确认权限。\r\n" +

@@ -126,11 +126,11 @@ def encrypt(name):
     return result.stdout.decode("ascii")
 
 
-def run(store, record, command, capture=False):
+def run(store, record, command, capture=False, paths=()):
     host = record["host"]
     if command.partition(" ")[0] == "zsh":
         raise ValueError("Mac 完全控制需要本次密码，仅支持单次连接")
-    if host["platform"] == "macos" and command.partition(" ")[0] == "powershell":
+    if host["platform"] == "macos" and command.partition(" ")[0] in {"powershell", "sftp"}:
         raise ValueError("Mac 固定密码仅可访问工作目录")
     name = binding(store, host)
     # SSH invokes this helper only after strict host-key verification. Only
@@ -143,7 +143,7 @@ def run(store, record, command, capture=False):
         ask.write_text("#!/bin/sh\nexec " + shlex.join(args) + "\n", encoding="utf-8")
         ask.chmod(0o700)
         target = {key: host[key] for key in ("address", "port", "host_key", "fingerprint")}
-        return connect.request(**target, command=command, askpass=ask, capture=capture)
+        return connect.request(**target, command=command, paths=paths, askpass=ask, capture=capture)
 
 
 def main():
@@ -151,7 +151,7 @@ def main():
     parser.add_argument("--project", type=Path, default=Path.cwd(), help="须与当前工作目录一致")
     parser.add_argument("--platform", choices=PLATFORMS, help="首次配对时按连接卡片选择目标系统")
     parser.add_argument("command", help="remember、forget、status 或一个完整的 AgentBridge 请求")
-    parser.add_argument("device", nargs="*", help="仅 remember 使用，依次传入地址、端口、公钥 Base64、指纹")
+    parser.add_argument("device", nargs="*", help="remember 的配对参数或 sftp 的操作与路径")
     args = parser.parse_args()
     root = args.project.resolve(strict=True)
     if not root.is_dir():
@@ -202,7 +202,7 @@ def main():
         print(f"{PLATFORMS[args.platform]} 本地开发机配对成功，当前为{mode}模式。"
               f"仅当前项目 {root} 可复用，其他项目不可用。")
         return 0
-    if args.device:
+    if args.device and args.command != "sftp":
         raise ValueError("请求应作为单个参数传入")
     if not previous:
         raise ValueError("当前项目没有可用配对，请单独配对。其他项目的凭证不可用。")
@@ -222,7 +222,13 @@ def main():
         return 0
     if not notes_match(before, record["host"]):
         raise ValueError("项目说明与本机配对不一致，请核对后重新配对")
-    return run(store, record, args.command).returncode
+    if args.command == "sftp":
+        if record["host"]["platform"] != "windows":
+            raise ValueError("当前 Mac 预览版不支持 SFTP")
+        state = run(store, record, "status", capture=True)
+        if state.returncode or json.loads(state.stdout).get("SFTP") is not True:
+            raise ValueError("当前未开启 SFTP 或版本不支持，请核对 status")
+    return run(store, record, args.command, paths=args.device).returncode
 
 
 if __name__ == "__main__":

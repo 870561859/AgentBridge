@@ -30,7 +30,7 @@ func TestPanelScaling(t *testing.T) {
 		t.Run(fmt.Sprintf("%d", dpi), func(t *testing.T) {
 			a = app{scale: dpi, focus: -1, full: true, server: &bridge.Server{}, ip: netip.MustParseAddr("192.0.2.18")}
 			a.profile = &profile.Profile{Settings: profile.Settings{
-				Port: 2222, Fixed: true, TrayNotifications: true,
+				Port: 2222, Fixed: true, TrayNotifications: true, SFTP: true,
 				Folders: []profile.Folder{
 					{Path: `D:\Code\后台服务`, Enabled: true, Writable: true},
 					{Path: `D:\Code\frontend`, Enabled: true, Writable: false},

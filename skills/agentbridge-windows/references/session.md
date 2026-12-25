@@ -1,6 +1,6 @@
 # 会话判定规则
 
-适用于 Windows 0.1.0-rc.1 至 1.0.0 和 macOS Apple 芯片预览版，SSH 协议版本字段为 1。每个连接只接受一条非交互式 exec 请求。使用可信的主机指纹固定目标，服务端始终复核访问权限。
+适用于 Windows 0.1.0-rc.1 至 1.1.0 和 macOS Apple 芯片预览版，SSH 协议版本字段为 1。每个连接接受一条非交互式 exec 请求，Windows 从 1.1.0 起也可单独建立 SFTP 会话。使用可信的主机指纹固定目标，服务端始终复核访问权限。
 
 ## Ubuntu 连接
 
@@ -30,12 +30,28 @@ printf '%s\n' 'sw_vers' 'uname -m' | python3 scripts/connect.py "$IP" "$PORT" "$
 
 除 `remember` 和 `forget` 外，请求格式与下表相同。使用已配对项目仍须先查 `status`。密码重置、地址变化或项目移动后，请用户重新配对。主机指纹变化时先核实原因，禁止自动解除旧配对。不同租户应使用独立系统帐户。
 
+### SFTP 文件传输
+
+仅用于 Windows 且最新 `status` 明确返回 `SFTP: true` 的连接。SFTP 是 SSH 子系统，无需另开端口或在 `Commands` 列表里寻找 `sftp`。字段缺失或为 false 时继续使用原有命令。旧版工作目录的单文件限制仍然有效。
+
+- 工作目录模式下，`SFTPRoots` 将虚拟目录名映射到 `Folders` 的 ID。按 ID 核对 Enabled 和 Writable。用 `/demo/文件名`，同名目录使用返回的带 ID 的名字。完全控制时先列出 `/`，例如 `/D/Projects/demo` 对应 Windows 的 D 盘。
+- 按本次用户任务选择路径。上传前核对来源、目标是否已存在、可用权限和未提交修改。上传同名文件会覆盖。不要把凭据或超出范围的数据打包上传。下载须指定尚不存在的本地文件。批次中遇到失败会停止，已完成的文件会保留。传输后核对结果，断线先核实再重试。
+- `sftp` 后每个参数分开传。支持 `ls 远程路径`、`put 本地文件 远程路径`、`get 远程文件 本地路径`、`mkdir 远程目录`、`rename 原路径 新路径`、`rm 远程文件` 和 `rmdir 远程空目录`。put 和 get 可以连续传多组路径。禁止通配符、控制字符、双引号和反斜杠。只可在同一授权根内改名。
+- 以下为独立示例，先查状态。仅本次连接用 connect.py。已配对项目使用 project.py，脚本会再次检查 SFTP 是否可用。仅为示例的路径须换成本次授权的路径。
+
+```sh
+python3 "$SKILL/scripts/connect.py" "$IP" "$PORT" "$KEY" "$FP" sftp ls /
+python3 "$SKILL/scripts/project.py" --project "$ROOT" sftp ls /demo
+python3 "$SKILL/scripts/project.py" --project "$ROOT" sftp put build/app.zip /demo/app.zip build/app.txt /demo/app.txt
+python3 "$SKILL/scripts/project.py" --project "$ROOT" sftp get "/demo/运行 日志.txt" "./download.txt"
+```
+
 ### 请求约定
 
 - `status` 返回 JSON。核对 Version、Mode、Commands 和 Folders。每项含 ID、Path、Enabled、Writable。工作目录模式为 workspace，完全控制为 full。
-- 工作目录只支持下表操作，路径格式为 ID/相对路径，使用正斜杠。请求作为一个参数传入脚本，保留空格，不传绝对路径。单文件上限 8 MiB，目录最多 4096 项。没有隔离脚本或构建能力。
-- Windows 完全控制仅使用 `status` 和 `powershell`。将用户授权的 UTF-8 脚本从标准输入送入，最多 64 KiB，例如把 `Get-Date -Format o` 写入临时脚本并重定向到连接脚本的标准输入。每条命令为独立的非交互 Windows PowerShell 会话，起始目录为当前帐户主目录。显式指定工作路径。单连接最长 30 分钟。错误看标准错误、退出码和实际结果。
-- 运行前核对输入非空且文件存在。不要把读取失败后的空内容作为更新。不要使用交互式 shell、转发、SFTP 或复用旧连接。退出码非零时校验实际状态。
+- 工作目录的 SSH 命令见下表，路径格式为 ID/相对路径，使用正斜杠。请求作为一个参数传入脚本，保留空格，不传绝对路径。单文件上限 8 MiB，目录最多 4096 项。没有隔离脚本或构建能力。
+- Windows 完全控制的 SSH 命令为 `status` 和 `powershell`。将用户授权的 UTF-8 脚本从标准输入送入，最多 64 KiB，例如把 `Get-Date -Format o` 写入临时脚本并重定向到连接脚本的标准输入。每条命令为独立的非交互 Windows PowerShell 会话，起始目录为当前帐户主目录。显式指定工作路径。单连接最长 30 分钟。错误看标准错误、退出码和实际结果。
+- 运行前核对输入非空且文件存在。不要把读取失败后的空内容作为更新。不要使用交互式 shell、转发或复用旧连接。退出码非零时校验实际状态。
 
 | 请求 | 输入与结果 |
 | --- | --- |

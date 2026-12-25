@@ -32,6 +32,12 @@ func TestProjectInvitation(t *testing.T) {
 			t.Fatal("password in preview")
 		}
 	}
+	for _, enabled := range []bool{true, false, true} {
+		p.SFTP = enabled
+		if strings.Contains(testApp.connection(useOnce, true), "SFTP") != enabled || strings.Contains(testApp.connection(rememberProject, true), "SFTP") != enabled {
+			t.Fatal("card does not match SFTP setting")
+		}
+	}
 	checkOnce(useOnce)
 	preview := testApp.connection(rememberProject, true)
 	if p.Fixed || !strings.Contains(preview, "固定密码 •") || strings.Contains(preview, p.Password()) || testApp.connection(rememberProject, false) != "" {

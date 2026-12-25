@@ -88,14 +88,16 @@ type logTask struct {
 	start time.Time
 }
 
-func (l *Log) beginPowerShell() *logTask {
+func (l *Log) beginPowerShell() *logTask { return l.begin("PowerShell") }
+
+func (l *Log) begin(action string) *logTask {
 	l.mu.Lock()
 	if !l.on {
 		l.mu.Unlock()
 		return nil
 	}
 	start := time.Now()
-	row := &LogEntry{Time: start.Format("15:04:05"), Action: "PowerShell", Result: "执行中"}
+	row := &LogEntry{Time: start.Format("15:04:05"), Action: action, Result: "执行中"}
 	l.appendLocked(row)
 	notify := l.notify
 	l.mu.Unlock()

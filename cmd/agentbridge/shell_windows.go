@@ -200,6 +200,22 @@ func menuAt(pos point, labels ...string) int {
 	ui("PostMessageW", a.hwnd, 0, 0, 0)
 	return int(idx) - 1
 }
+func (a *app) toggleSFTP() {
+	settings := a.profile.Copy()
+	settings.SFTP = !settings.SFTP
+	if err := a.profile.Save(settings); err != nil {
+		report(err)
+		return
+	}
+	if a.server != nil {
+		a.server.SetSFTP(settings.SFTP)
+	}
+	if settings.SFTP {
+		a.info("已开启 SFTP，与 SSH 共用地址、端口和密码。")
+	} else {
+		a.info("已关闭 SFTP，现有 SFTP 连接已断开，SSH 命令不受影响。")
+	}
+}
 func (a *app) more() {
 	label := "启动服务"
 	if a.server != nil {
@@ -216,6 +232,11 @@ func (a *app) more() {
 	add := func(text string, fn func()) {
 		items = append(items, text)
 		actions = append(actions, fn)
+	}
+	if a.profile.SFTP {
+		add("关闭 SFTP 文件传输", a.toggleSFTP)
+	} else {
+		add("开启 SFTP 文件传输", a.toggleSFTP)
 	}
 	if text := a.updates.label(); text != "" {
 		add(text, a.updateAction)

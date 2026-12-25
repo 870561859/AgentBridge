@@ -136,12 +136,12 @@ func (c canvas) header() {
 	c.fill(0, 59, width, 1, line)
 	c.terminal(20, 13)
 	c.t(64, 10, 148, 40, -19, ink, title)
-	c.round(210, 18, 78, 24, 5, tint, tint)
-	c.mid(210, 18, 78, 24, 13, blue, "内网模式")
+	c.round(210, 18, 130, 24, 5, tint, tint)
+	c.mid(210, 18, 130, 24, 13, blue, "内网 · "+a.protocols())
 	if label := a.updates.label(); label != "" {
-		c.round(301, 16, 157, 28, 6, tint, tint)
-		c.mid(301, 16, 157, 28, 13, blue, label)
-		button(301, 12, 157, 36, a.updateAction)
+		c.round(350, 16, 128, 28, 6, tint, tint)
+		c.mid(350, 16, 128, 28, 13, blue, label)
+		button(350, 12, 128, 36, a.updateAction)
 	}
 	label, status, dot := "启动服务", "服务未启动", gray
 	fill, fg := blue, white
@@ -325,6 +325,9 @@ func (c canvas) modes() {
 		name, first, second := "工作目录模式", "仅能操作已开启的工作目录", "遵守每个目录的读写权限"
 		if full {
 			name, first, second = "完全控制", "可执行任意 PowerShell 命令", "使用当前帐户权限，不逐条确认"
+			if a.profile.SFTP {
+				first = "可执行 PowerShell、读写本地磁盘"
+			}
 		}
 		y := 234 + i*104
 		fill, edge, fg := white, line, ink

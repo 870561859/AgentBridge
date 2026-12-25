@@ -35,6 +35,7 @@ type mount struct {
 type Set struct {
 	mu     sync.Mutex
 	mounts map[string]mount
+	shares map[string]string // SFTP virtual directory -> mount ID
 }
 
 func (s *Set) Close() {
@@ -76,7 +77,7 @@ func Check(path string, protected []string) error {
 }
 
 func Open(folders []profile.Folder, protected ...string) (*Set, error) {
-	s := &Set{mounts: make(map[string]mount)}
+	s := &Set{mounts: make(map[string]mount), shares: make(map[string]string)}
 	for i, f := range folders {
 		for _, prev := range folders[:i] {
 			if Overlap(prev.Path, f.Path) {
@@ -97,6 +98,16 @@ func Open(folders []profile.Folder, protected ...string) (*Set, error) {
 			return nil, err
 		}
 		s.mounts[f.ID] = mount{root, f.Writable}
+		// Include disabled folders when disambiguating. Toggling one share
+		// must never make its old name refer to a different directory.
+		name := filepath.Base(f.Path)
+		for _, other := range folders {
+			if other.ID != f.ID && strings.EqualFold(name, filepath.Base(other.Path)) {
+				name += "-" + f.ID
+				break
+			}
+		}
+		s.share(f.ID, name)
 	}
 	return s, nil
 }
@@ -150,7 +161,7 @@ type entry struct {
 }
 
 func digest(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
-func read(root *os.Root, name string, info os.FileInfo) ([]byte, error) {
+func regular(root *os.Root, name string, info os.FileInfo) (*os.File, error) {
 	if info == nil || !info.Mode().IsRegular() {
 		return nil, Denied
 	}
@@ -158,11 +169,20 @@ func read(root *os.Root, name string, info os.FileInfo) ([]byte, error) {
 	if err != nil {
 		return nil, Denied
 	}
-	defer f.Close()
 	fi, e := f.Stat()
 	if e != nil || !os.SameFile(info, fi) || !unique(f) {
+		f.Close()
 		return nil, Denied
 	}
+	return f, nil
+}
+
+func read(root *os.Root, name string, info os.FileInfo) ([]byte, error) {
+	f, err := regular(root, name, info)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, MaxFile+1))
 	if err != nil {
 		return nil, Denied

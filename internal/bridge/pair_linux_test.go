@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"agentbridge/internal/profile"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -22,6 +23,11 @@ func TestProjectPairing(t *testing.T) {
 		t.Skip("requires OpenSSH and systemd-creds --user")
 	}
 	opts := testOptions(t)
+	share := filepath.Join(t.TempDir(), "项目 A")
+	if err := os.Mkdir(share, 0700); err != nil {
+		t.Fatal(err)
+	}
+	opts.Folders = []profile.Folder{{ID: "12345678", Path: share, Enabled: true, Writable: true}}
 	srv, err := Start(opts)
 	if err != nil {
 		t.Fatal(err)
@@ -105,6 +111,32 @@ sys.exit(project.main())`, scripts}
 	if json.Unmarshal(call(dir, true, "status"), &info) != nil || info.Mode != "workspace" {
 		t.Fatal("stored connection unavailable")
 	}
+	if !info.SFTP || !bytes.Contains(call(dir, true, "sftp", "ls", "/"), []byte("项目 A")) {
+		t.Fatal("missing SFTP root")
+	}
+	dataFile := bytes.Repeat([]byte("hello-world"), 900000)
+	if err = os.WriteFile(filepath.Join(dir, "in file"), dataFile, 0600); err != nil {
+		t.Fatal(err)
+	}
+	call(dir, true, "sftp", "mkdir", "/项目 A/sub")
+	call(dir, true, "sftp", "put", "in file", "/项目 A/sub/1 测试", "in file", "/项目 A/sub/2")
+	call(dir, true, "sftp", "rename", "/项目 A/sub/1 测试", "/项目 A/sub/renamed")
+	call(dir, true, "sftp", "get", "/项目 A/sub/renamed", "out file", "/项目 A/sub/2", "out2")
+	for _, name := range []string{"out file", "out2"} {
+		if actual, e := os.ReadFile(filepath.Join(dir, name)); e != nil || !bytes.Equal(actual, dataFile) {
+			t.Fatal("OpenSSH SFTP roundtrip", e)
+		}
+	}
+	call(dir, false, "sftp", "get", "/项目 A/sub/2", "out2")
+	call(dir, false, "sftp", "ls", "/\n!true")
+	call(dir, false, "sftp", "rm", "/项目 A/sub/*")
+	call(dir, false, "sftp", "rm", "/项目 A/sub/missing")
+	for _, name := range []string{"renamed", "2"} {
+		call(dir, true, "sftp", "rm", "/项目 A/sub/"+name)
+	}
+	call(dir, true, "sftp", "rmdir", "/项目 A/sub")
+	srv.SetSFTP(false)
+	call(dir, false, "sftp", "ls", "/")
 	call(other, false, "status")
 	otherNotes := filepath.Join(other, "AGENTS.md")
 	if err = os.WriteFile(otherNotes, data, 0600); err != nil {

@@ -47,3 +47,26 @@ func TestBoundary(t *testing.T) {
 		t.Fatal("link escaped")
 	}
 }
+
+func TestSFTPDisabledNames(t *testing.T) {
+	folders := []profile.Folder{}
+	for _, id := range []string{"aaaaaaaa", "bbbbbbbb"} {
+		dir := filepath.Join(t.TempDir(), "demo")
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		folders = append(folders, profile.Folder{ID: id, Path: dir, Enabled: true})
+	}
+	for _, both := range []bool{true, false} {
+		folders[0].Enabled = both
+		s, err := Open(folders)
+		if err != nil {
+			t.Fatal(err)
+		}
+		roots := s.Shares()
+		s.Close()
+		if _, exists := roots["demo-aaaaaaaa"]; exists != both || roots["demo-bbbbbbbb"] != "bbbbbbbb" || roots["demo"] != "" {
+			t.Fatal(roots)
+		}
+	}
+}

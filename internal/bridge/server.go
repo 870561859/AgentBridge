@@ -1,5 +1,5 @@
-// Package bridge serves a deliberately small set of SSH exec requests.
-// A running server owns an immutable snapshot. Changes retire that entire server.
+// Package bridge serves authenticated SSH exec requests and SFTP sessions.
+// Only the SFTP switch can change without retiring the permission snapshot.
 package bridge
 
 import (
@@ -34,11 +34,12 @@ const (
 )
 
 type Options struct {
-	Address   netip.AddrPort
-	Password  string
-	Host      ssh.Signer
-	Folders   []profile.Folder
-	Protected []string
+	Address     netip.AddrPort
+	Password    string
+	Host        ssh.Signer
+	Folders     []profile.Folder
+	Protected   []string
+	DisableSFTP bool
 	// Only a local, explicit switch can supply this capability.
 	Run Runner
 	Log *Log
@@ -46,15 +47,19 @@ type Options struct {
 	OnEvent func(Event)
 }
 type Server struct {
-	opts     Options
-	files    *workspace.Set
-	listener net.Listener
-	ctx      context.Context
-	cancel   context.CancelFunc
-	mu       sync.Mutex
-	conns    map[net.Conn]bool
-	wg       sync.WaitGroup
-	config   ssh.ServerConfig
+	opts        Options
+	files       *workspace.Set
+	listener    net.Listener
+	ctx         context.Context
+	cancel      context.CancelFunc
+	mu          sync.Mutex
+	conns       map[net.Conn]bool
+	wg          sync.WaitGroup
+	config      ssh.ServerConfig
+	sftpEnabled bool
+	transfers   map[net.Conn]context.CancelFunc
+	drivesOnce  sync.Once
+	drives      *workspace.Set
 }
 
 func Start(opts Options) (*Server, error) {
@@ -80,7 +85,7 @@ func Start(opts Options) (*Server, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Server{opts: opts, listener: ln, ctx: ctx, cancel: cancel, files: files, conns: map[net.Conn]bool{}}
+	s := &Server{opts: opts, listener: ln, ctx: ctx, cancel: cancel, files: files, conns: map[net.Conn]bool{}, sftpEnabled: !opts.DisableSFTP, transfers: make(map[net.Conn]context.CancelFunc)}
 	s.config = ssh.ServerConfig{MaxAuthTries: 3, ServerVersion: "SSH-2.0-AgentBridge", PasswordCallback: func(m ssh.ConnMetadata, pw []byte) (*ssh.Permissions, error) {
 		if m.User() != "agent" || subtle.ConstantTimeCompare(pw, []byte(opts.Password)) != 1 {
 			opts.Log.record("登录", false)
@@ -109,6 +114,9 @@ func (s *Server) Close() {
 	s.wg.Wait()
 	if s.files != nil {
 		s.files.Close()
+	}
+	if s.drives != nil {
+		s.drives.Close()
 	}
 }
 
@@ -156,7 +164,7 @@ func (s *Server) serve(c net.Conn) {
 	defer cancel()
 	go ssh.DiscardRequests(reqs)
 	go func() { conn.Wait(); cancel() }()
-	// One SSH connection represents one bounded, non-interactive operation.
+	// One bounded SSH session per connection: exec or the SFTP subsystem.
 	for incoming := range chans {
 		if incoming.ChannelType() != "session" {
 			incoming.Reject(ssh.Prohibited, "仅支持 session")
@@ -167,11 +175,24 @@ func (s *Server) serve(c net.Conn) {
 			return
 		}
 		defer ch.Close()
+		go func() {
+			for extra := range chans {
+				extra.Reject(ssh.Prohibited, "每个连接仅支持一个会话")
+			}
+		}()
 		for r := range requests {
 			var cmd struct{ Command string }
-			if r.Type != "exec" || len(r.Payload) > 8192 || ssh.Unmarshal(r.Payload, &cmd) != nil {
+			if len(r.Payload) > 8192 || (r.Type != "exec" && r.Type != "subsystem") || ssh.Unmarshal(r.Payload, &cmd) != nil {
 				r.Reply(false, nil)
 				continue
+			}
+			fileSession := r.Type == "subsystem"
+			if fileSession {
+				if cmd.Command != "sftp" || !s.registerSFTP(c, cancel) {
+					r.Reply(false, nil)
+					continue
+				}
+				defer s.unregisterSFTP(c)
 			}
 			if r.Reply(true, nil) != nil {
 				return
@@ -183,7 +204,12 @@ func (s *Server) serve(c net.Conn) {
 				cancel()
 			}()
 			s.emit(Activity)
-			err := s.execute(ctx, cmd.Command, ch, ch, ch.Stderr())
+			var err error
+			if fileSession {
+				err = s.serveSFTP(ctx, ch)
+			} else {
+				err = s.execute(ctx, cmd.Command, ch, ch, ch.Stderr())
+			}
 			code := uint32(0)
 			if err != nil {
 				code = 1
@@ -191,7 +217,9 @@ func (s *Server) serve(c net.Conn) {
 				if errors.As(err, &exit) && exit.ExitCode() > 0 {
 					code = uint32(exit.ExitCode())
 				}
-				fmt.Fprintln(ch.Stderr(), err)
+				if !fileSession {
+					fmt.Fprintln(ch.Stderr(), err)
+				}
 			}
 			ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{code}))
 			ch.CloseWrite()
@@ -208,14 +236,22 @@ func (s *Server) serve(c net.Conn) {
 }
 
 type state struct {
-	Version  int
-	Mode     string
-	Folders  []profile.Folder
-	Commands []string
+	Version   int
+	Mode      string
+	Folders   []profile.Folder
+	Commands  []string
+	SFTP      bool
+	SFTPRoots map[string]string `json:",omitempty"`
 }
 
 func (s *Server) status() state {
-	info := state{1, "workspace", []profile.Folder{}, []string{"status", "list", "read", "write", "mkdir", "delete"}}
+	s.mu.Lock()
+	enabled := s.sftpEnabled
+	s.mu.Unlock()
+	info := state{Version: 1, Mode: "workspace", Folders: []profile.Folder{}, Commands: []string{"status", "list", "read", "write", "mkdir", "delete"}, SFTP: enabled}
+	if enabled && s.files != nil {
+		info.SFTPRoots = s.files.Shares()
+	}
 	if s.opts.Run != nil {
 		info.Mode = "full"
 		info.Commands = []string{"status", "powershell"}
