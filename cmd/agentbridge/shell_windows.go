@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"runtime"
+	"strings"
 	"time"
 	"unsafe"
 
@@ -65,14 +66,17 @@ func (a *app) tray(action uintptr) {
 		return
 	}
 	tip := "内网服务已停止"
-	if a.profile.FullControl {
+	if a.fullControl() {
 		tip = "服务已停止 · 下次启动仍为完全控制"
 	}
 	if a.server != nil {
 		tip = "内网 · 工作目录模式"
-		if a.profile.FullControl {
+		if a.fullControl() {
 			tip = "内网 · 完全控制已开启"
 		}
+	}
+	if a.waiting {
+		tip = "等待内网连接 · 工作目录模式"
 	}
 	icon := a.trayIcons[a.frame]
 	if icon == 0 {
@@ -138,7 +142,7 @@ func (a *app) notify(event bridge.Event) {
 	switch event {
 	case bridge.Connected:
 		heading, body = "助手已连接", "当前使用工作目录模式。"
-		if a.profile.FullControl {
+		if a.fullControl() {
 			body = "当前已开启完全控制。"
 		}
 	case bridge.Disconnected:
@@ -149,6 +153,9 @@ func (a *app) notify(event bridge.Event) {
 	default:
 		return
 	}
+	a.showBalloon(heading, body)
+}
+func (a *app) showBalloon(heading, body string) {
 	a.dismissBalloon()
 	data := notifyData{Hwnd: a.hwnd, ID: 1, Flags: nifInfo | nifRealtime,
 		InfoFlags: niifInfo | niifNoSound | niifRespectQuietTime}
@@ -193,7 +200,12 @@ func menuAt(pos point, labels ...string) int {
 	}
 	defer ui("DestroyMenu", m)
 	for i, text := range labels {
-		ui("AppendMenuW", m, 0, uintptr(i+1), uintptr(unsafe.Pointer(u(text))))
+		flags := uintptr(0)
+		if name, checked := strings.CutPrefix(text, "✓ "); checked {
+			flags = 8 // MF_CHECKED
+			text = name
+		}
+		ui("AppendMenuW", m, flags, uintptr(i+1), uintptr(unsafe.Pointer(u(text))))
 	}
 	ui("SetForegroundWindow", a.hwnd)
 	idx := ui("TrackPopupMenu", m, 0x102, uintptr(pos.X), uintptr(pos.Y), 0, a.hwnd, 0)
@@ -220,6 +232,8 @@ func (a *app) more() {
 	label := "启动服务"
 	if a.server != nil {
 		label = "停止服务"
+	} else if a.waiting {
+		label = "取消等待"
 	} else if a.check != nil {
 		label = "取消检查"
 	}
@@ -227,8 +241,39 @@ func (a *app) more() {
 	if a.profile.TrayNotifications {
 		notificationLabel = "关闭托盘通知"
 	}
-	items := []string{"打开主窗口", label, "服务快捷键…", notificationLabel}
-	actions := []func(){func() { a.closeHotkeySettings(); a.show() }, a.toggle, a.openHotkeySettings, a.toggleTrayNotifications}
+	entry := startupEntry{startupKey}
+	cmd, readErr := entry.command()
+	startupLabel := "开机自动启动"
+	if strings.EqualFold(cmd, loginCommand(a.exe)) {
+		startupLabel = "✓ 开机自动启动"
+	} else if cmd != "" {
+		startupLabel = "开机自动启动（检查路径）"
+	}
+	toggleStartup := func() {
+		if readErr != nil {
+			report(readErr)
+			return
+		}
+		if err := entry.change(a.exe, cmd, confirm); err != nil {
+			report(err)
+			return
+		}
+		now, err := entry.command()
+		if err != nil {
+			report(err)
+			return
+		}
+		if now == cmd {
+			return
+		}
+		if now == "" {
+			a.info("已关闭开机自动启动，当前服务状态不变。")
+		} else {
+			a.info("已开启，下次登录 Windows 后自动启动工作目录服务。")
+		}
+	}
+	items := []string{"打开主窗口", label, startupLabel, "服务快捷键…", notificationLabel}
+	actions := []func(){func() { a.closeHotkeySettings(); a.show() }, a.toggle, toggleStartup, a.openHotkeySettings, a.toggleTrayNotifications}
 	add := func(text string, fn func()) {
 		items = append(items, text)
 		actions = append(actions, fn)
@@ -244,7 +289,7 @@ func (a *app) more() {
 	if a.updates.label() == "" || a.updates.job == nil && len(a.updates.image) == 0 {
 		add("检查更新…", func() { a.checkUpdates(true) })
 	}
-	if a.server == nil && a.check == nil {
+	if a.server == nil && !a.waiting && a.check == nil {
 		add("撤销防火墙放行…", a.removeFirewallRules)
 	}
 	add("退出程序并停止服务", func() { ui("DestroyWindow", a.hwnd) })

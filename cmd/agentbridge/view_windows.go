@@ -147,6 +147,9 @@ func (c canvas) header() {
 	}
 	label, status, dot := "启动服务", "服务未启动", gray
 	fill, fg := blue, white
+	if a.waiting {
+		label, status, dot = "取消等待", "等待网络", blue
+	}
 	if a.check != nil {
 		label, status, dot = "取消检查", "检查防火墙", blue
 	}
@@ -154,7 +157,7 @@ func (c canvas) header() {
 		label, status, dot = "停止服务", "服务运行中", green
 		fill, fg = white, sub
 	}
-	if a.profile.FullControl {
+	if a.fullControl() {
 		c.t(509, 10, 144, 40, -14, warm, "完全控制已选中")
 	}
 	c.round(657, 25, 10, 10, 5, dot, dot)
@@ -252,12 +255,12 @@ func (c canvas) folders() {
 		button(360, 196, 68, 32, func() { a.scroll(false, 3) })
 	}
 	col := blue
-	if a.profile.FullControl {
+	if a.fullControl() {
 		col = gray
 	}
 	c.round(438, 196, 96, 32, 7, tint, tint)
 	c.mid(438, 196, 96, 32, 14, col, "＋ 添加目录")
-	if !a.profile.FullControl {
+	if !a.fullControl() {
 		button(438, 196, 96, 32, a.add)
 	}
 	c.fill(17, 242, 532, 1, line)
@@ -265,7 +268,7 @@ func (c canvas) folders() {
 		c.folder(268, 287, true)
 		c.mid(40, 325, 486, 30, -16, ink, "还没有授权目录")
 		c.mid(35, 355, 496, 27, 14, sub, "添加本地项目文件夹，再分别设置只读或读写权限。")
-		if !a.profile.FullControl {
+		if !a.fullControl() {
 			c.round(226, 398, 114, 34, 7, tint, tint)
 			c.mid(226, 398, 114, 34, 14, blue, "＋ 选择文件夹")
 			button(226, 398, 114, 34, a.add)
@@ -275,10 +278,10 @@ func (c canvas) folders() {
 		f := folders[i]
 		y := 244 + (i-a.first)*76
 		color := ink
-		if !f.Enabled || a.profile.FullControl {
+		if !f.Enabled || a.fullControl() {
 			color = gray
 		}
-		c.folder(35, y+26, !f.Enabled || a.profile.FullControl)
+		c.folder(35, y+26, !f.Enabled || a.fullControl())
 		c.t(79, y+11, 276, 25, -15, color, filepath.Base(f.Path))
 		c.t(79, y+36, 282, 26, 14, sub, f.Path)
 		permission := "只读"
@@ -292,12 +295,12 @@ func (c canvas) folders() {
 		if f.Enabled {
 			state = "已开启"
 		}
-		if a.profile.FullControl {
+		if a.fullControl() {
 			state = "已暂停"
 		}
 		c.mid(438, y+22, 51, 32, 13, sub, state)
-		c.toggle(493, y+27, f.Enabled, a.profile.FullControl)
-		if !a.profile.FullControl {
+		c.toggle(493, y+27, f.Enabled, a.fullControl())
+		if !a.fullControl() {
 			button(76, y+7, 282, 61, func() { alert(f.Path, 64) })
 			button(369, y+16, 66, 44, func() { a.permission(i) })
 			button(441, y+16, 96, 44, func() { a.edit(func(s *profile.Settings) { s.Folders[i].Enabled = !s.Folders[i].Enabled }) })
@@ -307,7 +310,7 @@ func (c canvas) folders() {
 		}
 	}
 	c.fill(17, 472, 532, 1, line)
-	if a.profile.FullControl {
+	if a.fullControl() {
 		c.t(34, 478, 496, 42, 14, warm, "完全控制期间目录限制暂停，切回后恢复原有配置。")
 	} else {
 		c.t(34, 478, 74, 42, 14, sub, "助手可访问")
@@ -321,10 +324,14 @@ func (c canvas) folders() {
 func (c canvas) modes() {
 	c.round(566, 182, 346, 268, 12, white, line)
 	c.t(585, 191, 125, 38, -16, ink, "控制模式")
-	c.t(754, 191, 146, 38, 13, sub, "重启后保留当前选择")
+	hint := "重启后保留当前选择"
+	if a.loginWorkspace {
+		hint = "自启动仅用工作目录"
+	}
+	c.t(754, 191, 146, 38, 13, sub, hint)
 	for i := 0; i < 2; i++ {
 		full := i == 1
-		on := full == a.profile.FullControl
+		on := full == a.fullControl()
 		name, first, second := "工作目录模式", "仅能操作已开启的工作目录", "遵守每个目录的读写权限"
 		if full {
 			name, first, second = "完全控制", "可执行任意 PowerShell 命令", "使用当前帐户权限，不逐条确认"

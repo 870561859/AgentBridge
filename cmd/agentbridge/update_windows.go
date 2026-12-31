@@ -87,7 +87,7 @@ func (a *app) maybeShowUpdate() {
 		return
 	}
 	foreground := !a.inTray && ui("IsWindowVisible", a.hwnd) != 0 && ui("GetForegroundWindow") == a.hwnd
-	busy := a.server != nil || a.check != nil || a.hotkeys.open || ui("IsWindowEnabled", a.hwnd) == 0
+	busy := a.waiting || a.server != nil || a.check != nil || a.hotkeys.open || ui("IsWindowEnabled", a.hwnd) == 0
 	if a.updates.takeReminder(foreground, busy) {
 		a.offerUpdate()
 	}
@@ -182,6 +182,7 @@ func (a *app) installUpdate() {
 	if s.installing || a.server != nil || a.check != nil || len(s.image) == 0 {
 		return
 	}
+	a.cancelWait()
 	s.installing = true
 	a.focus, a.hits = -1, nil
 	a.releaseHotkeys()

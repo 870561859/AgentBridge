@@ -106,7 +106,7 @@ func TestPanelScaling(t *testing.T) {
 				t.Log(filepath.Base(file.Name()))
 			}
 			save("panel")
-			a.updates.available.Tag = "v1.1.4"
+			a.updates.available.Tag = "v1.1.5"
 			c.draw()
 			gd("GdiFlush")
 			matches := 0
@@ -121,7 +121,7 @@ func TestPanelScaling(t *testing.T) {
 			if dpi == 120 {
 				save("update")
 			}
-			a.updates.available = update.Release{Tag: "v1.1.4", Size: 8 << 20, Signed: true,
+			a.updates.available = update.Release{Tag: "v1.1.5", Size: 8 << 20, Signed: true,
 				Notes: [2]string{"改进文件传输时的进度显示", "优化高分辨率屏幕上的文字显示"}}
 			server := a.server
 			a.server, a.profile.FullControl, a.updates.dialog = nil, false, true

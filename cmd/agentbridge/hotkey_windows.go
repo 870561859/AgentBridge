@@ -169,7 +169,7 @@ func (a *app) serviceHotkey(id, event uintptr) {
 		if a.check != nil && a.check.remove {
 			return
 		}
-		running := a.server != nil || a.check != nil
+		running := a.server != nil || a.waiting || a.check != nil
 		if action == toggleService || (action == startService && !running) || (action == stopService && running) {
 			a.toggle()
 		}

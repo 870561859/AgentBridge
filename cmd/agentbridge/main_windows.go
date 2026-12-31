@@ -82,6 +82,7 @@ type windowClass struct {
 	Menu, Class                   *uint16
 }
 type app struct {
+	loginWorkspace, waiting     bool
 	hwnd, icon, taskbar         uintptr
 	scale                       int
 	profile                     *profile.Profile
@@ -169,7 +170,7 @@ func (a *app) start() {
 }
 func (a *app) listen(addr netip.AddrPort) {
 	opt := bridge.Options{Address: addr, Password: a.profile.Password(), Host: a.profile.Signer, Folders: a.profile.Copy().Folders, Protected: []string{a.home, a.exe}, Log: &a.log, DisableSFTP: !a.profile.SFTP}
-	if a.profile.FullControl {
+	if a.fullControl() {
 		opt.Run = bridge.PowerShell
 	}
 	a.generation++
@@ -180,7 +181,7 @@ func (a *app) listen(addr netip.AddrPort) {
 	}
 	srv, err := bridge.Start(opt)
 	if err != nil {
-		report(fmt.Errorf("启动失败，请检查地址、端口和授权目录。\n%w", err))
+		a.startError(fmt.Sprintf("请检查地址、端口和授权目录。\n%v", err))
 	} else {
 		a.server = srv
 		a.checked = addr
@@ -197,6 +198,7 @@ func (a *app) listen(addr netip.AddrPort) {
 
 // Closing sessions must never change the user's saved mode.
 func (a *app) stop() {
+	a.cancelWait()
 	a.clearCopyFeedback()
 	a.cancelCheck()
 	if a.server != nil {
@@ -213,6 +215,11 @@ func (a *app) stop() {
 	invalidate()
 }
 func (a *app) toggle() {
+	if a.waiting {
+		a.cancelWait()
+		a.info("已取消等待网络。")
+		return
+	}
 	if a.check != nil {
 		a.cancelCheck()
 		a.info("已取消检查，防火墙设置未变。")
@@ -227,13 +234,16 @@ func (a *app) toggle() {
 	}
 }
 func (a *app) change(fn func() error) bool {
+	waiting := a.waiting
 	running := a.server != nil || (a.check != nil && !a.check.remove)
 	a.stop()
 	if e := fn(); e != nil {
 		report(e)
 		return false
 	}
-	if running {
+	if waiting && a.loginWorkspace {
+		a.loginStart()
+	} else if running {
 		a.start()
 	}
 	a.focus = -1
@@ -246,13 +256,31 @@ func (a *app) edit(fn func(*profile.Settings)) bool {
 	return a.change(func() error { return a.profile.Save(s) })
 }
 func (a *app) control(full bool, approve func(string) bool) {
-	if full == a.profile.FullControl {
+	if full == a.fullControl() {
+		// A user may explicitly choose the temporary mode as their saved preference.
+		if !full && a.profile.FullControl {
+			cfg := a.profile.Copy()
+			cfg.FullControl = false
+			if err := a.profile.Save(cfg); err != nil {
+				report(err)
+				return
+			}
+			a.info("已将手动启动的控制模式也设为工作目录。")
+		}
 		return
 	}
-	if full && !approve("启用并记住完全控制？\n\n知道当前密码的内网助手可使用此 Windows 帐户执行任意 PowerShell 命令，不逐条确认。启用 SFTP 时还可读写当前帐户有权访问的本地磁盘文件。\n\n切换会断开现有连接。停服、退出和更新后仍保留完全控制，再次启动服务时不再询问。要取消，请切回工作目录模式。") {
+	if full && !approve("启用并记住完全控制？\n\n知道当前密码的内网助手可使用此 Windows 帐户执行任意 PowerShell 命令，不逐条确认。启用 SFTP 时还可读写当前帐户有权访问的本地磁盘文件。\n\n切换会断开现有连接。停服、退出和更新后仍保留完全控制，手动重开后仍然有效。开机自动启动仅使用工作目录。要取消，请切回工作目录模式。") {
 		return
 	}
-	if a.edit(func(s *profile.Settings) { s.FullControl = full }) {
+	if a.change(func() error {
+		cfg := a.profile.Copy()
+		cfg.FullControl = full
+		if err := a.profile.Save(cfg); err != nil {
+			return err
+		}
+		a.loginWorkspace = false
+		return nil
+	}) {
 		a.tray(1)
 	}
 }
@@ -624,6 +652,8 @@ func wnd(h, msg, w, l uintptr) uintptr {
 		return 0
 	case 0x0113:
 		switch w {
+		case startupTimer:
+			a.tryLogin()
 		case updateTimer:
 			if a.updates.downloading() {
 				a.updates.job.sample(time.Now())
@@ -769,17 +799,16 @@ func initApp() error {
 	a.loadTrayIcons(uintptr(instance))
 	a.tray(0)
 	a.restoreHotkeys()
-	ui("ShowWindow", a.hwnd, 1)
-	ui("UpdateWindow", a.hwnd)
 	return nil
 }
 func main() {
 	runtime.LockOSThread()
+	login := len(os.Args) == 2 && os.Args[1] == loginFlag
 	updating := len(os.Args) == 3 && os.Args[1] == "--update-ready"
 	h, err := windows.CreateMutex(nil, false, u(instanceName))
 	if errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
 		existing := ui("FindWindowW", uintptr(unsafe.Pointer(u(className))), 0)
-		if existing != 0 {
+		if existing != 0 && !login {
 			ui("ShowWindow", existing, 9)
 			ui("SetForegroundWindow", existing)
 		}
@@ -801,6 +830,22 @@ func main() {
 			report(err)
 		}
 		return
+	}
+	if login {
+		cmd, err := (startupEntry{startupKey}).command()
+		if err != nil || !strings.EqualFold(cmd, loginCommand(a.exe)) {
+			ui("DestroyWindow", a.hwnd)
+			return
+		}
+	}
+	if login && a.trayReady {
+		a.inTray = true
+	} else {
+		ui("ShowWindow", a.hwnd, 1)
+		ui("UpdateWindow", a.hwnd)
+	}
+	if login {
+		a.loginStart()
 	}
 	if updating {
 		if !signalUpdated(a.exe, os.Args[2]) {

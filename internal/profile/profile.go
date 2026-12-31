@@ -30,7 +30,7 @@ type ServiceHotkeys struct {
 }
 
 type Settings struct {
-	FullControl       bool // Absent in older profiles. The service always starts stopped.
+	FullControl       bool // Manual preference only. Login startup is always workspace mode.
 	Address           string
 	Port              int
 	Fixed             bool
